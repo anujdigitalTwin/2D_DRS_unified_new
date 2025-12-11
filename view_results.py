@@ -1,0 +1,293 @@
+import os
+from flask import Flask, render_template_string, request, url_for, send_from_directory
+
+# ---- Setup ----
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+INPUT_DIR = os.path.join(BASE_DIR, "input")
+OUTPUTS_DIR = os.path.join(BASE_DIR, "output")
+
+app = Flask(__name__)
+
+# ---- HTML Template (your version) ----
+HTML_TEMPLATE = r"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DRS Video Viewer</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f4f4;
+      margin: 0;
+      padding: 0;
+      text-align: center;
+    }
+
+    /* --- Header Bar --- */
+    header {
+      background: #111;
+      color: white;
+      padding: 10px 20px;
+      font-size: 1.1em;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    header .section {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    select {
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: none;
+      font-size: 0.95em;
+    }
+
+    button {
+      background: #0078ff;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.9em;
+    }
+
+    button:hover {
+      background: #005fcc;
+    }
+
+    .case-title {
+      font-weight: bold;
+      color: #ffd700;
+      font-size: 1em;
+    }
+
+    /* --- Content Layout --- */
+    .container {
+      padding: 20px;
+    }
+
+    .video-pair {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    .video-box {
+      flex: 1 1 45%;
+      max-width: 45%;
+    }
+
+    .video-label {
+      margin: 6px 0;
+      font-weight: bold;
+    }
+
+    /* --- Consistent Video Height (70% of window) --- */
+    video {
+      width: 100%;
+      height: 80vh; /* 70% of viewport height */
+      object-fit: contain; /* maintain aspect ratio */
+      border-radius: 8px;
+      background: #000;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    }
+
+    .logs {
+      background: #222;
+      color: #eee;
+      padding: 10px;
+      border-radius: 8px;
+      max-height: 300px;
+      overflow-y: auto;
+      width: 90%;
+      margin: 0 auto;
+      text-align: left;
+      white-space: pre-wrap;
+      font-family: monospace;
+    }
+
+    @media (max-width: 768px) {
+      .video-box {
+        max-width: 100%;
+      }
+      video {
+        height: 50vh; /* smaller on mobile */
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <!-- Left Section -->
+    <div class="section">
+      ⚡ DRS Results Viewer
+    </div>
+
+    <!-- Middle Section (Run Info) -->
+    {% if selected_run %}
+    <div class="section case-title">
+      Run: {{ selected_run }} | Case {{ current_case['num'] }}
+    </div>
+    {% endif %}
+
+    <!-- Right Section (Controls) -->
+    <div class="section">
+      <form method="get" action="/" style="margin:0;">
+        <label for="run">Run:</label>
+        <select name="run" id="run" onchange="this.form.submit()">
+          {% for run_folder in runs %}
+            <option value="{{ run_folder }}" {% if run_folder == selected_run %}selected{% endif %}>{{ run_folder }}</option>
+          {% endfor %}
+        </select>
+      </form>
+
+      {% if selected_run %}
+        {% if prev_case %}
+        <a href="{{ url_for('show_case', run_folder=selected_run, case_num=prev_case) }}">
+          <button>&laquo; Prev</button>
+        </a>
+        {% endif %}
+        {% if next_case %}
+        <a href="{{ url_for('show_case', run_folder=selected_run, case_num=next_case) }}">
+          <button>Next &raquo;</button>
+        </a>
+        {% endif %}
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="container">
+    {% if selected_run %}
+      <div class="video-pair">
+        {% if current_case['input_video'] %}
+        <div class="video-box">
+          <video controls autoplay muted playsinline>
+            <source src="{{ url_for('serve_file', path=current_case['input_video']) }}" type="video/mp4">
+          </video>
+        </div>
+        {% endif %}
+        
+        {% if current_case['output_video'] %}
+        <div class="video-box">
+          <video controls autoplay muted playsinline>
+            <source src="{{ url_for('serve_file', path=current_case['output_video']) }}" type="video/mp4">
+          </video>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if current_case['log_file'] %}
+      <div class="logs">{{ current_case['log_content'] }}</div>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  <script>
+    // Ensure both videos auto-play when the page loads
+    window.addEventListener('load', () => {
+      document.querySelectorAll('video').forEach(v => {
+        v.play().catch(err => console.warn('Autoplay blocked:', err));
+      });
+    });
+  </script>
+</body>
+</html>
+"""
+
+# ---- Helper Function ----
+def get_cases(run_path):
+    """Return sorted list of case numbers for a run folder."""
+    case_folders = [f for f in os.listdir(run_path) if f.startswith("case_")]
+    case_numbers = sorted([f.replace("case_", "") for f in case_folders], key=lambda x: int(x))
+    return case_numbers
+
+# ---- Routes ----
+@app.route("/")
+def index():
+    runs = [f for f in os.listdir(OUTPUTS_DIR) if f.startswith("test_run_")]
+    runs.sort(reverse=True)
+
+    selected_run = request.args.get("run") or (runs[0] if runs else None)
+    if not selected_run:
+        return "<h3>No runs found in outputs folder.</h3>"
+
+    return show_case(selected_run, "001")
+
+
+@app.route("/run/<run_folder>/<case_num>")
+def show_case(run_folder, case_num):
+    run_path = os.path.join(OUTPUTS_DIR, run_folder)
+    if not os.path.exists(run_path):
+        return f"<h3>Run not found: {run_folder}</h3>"
+
+    cases = get_cases(run_path)
+    if not cases:
+        return f"<h3>No cases found in {run_folder}</h3>"
+
+    case_dir = os.path.join(run_path, f"case_{case_num}")
+    log_file = os.path.join(case_dir, f"case_{case_num}.log")
+
+    # Determine next and previous cases
+    idx = cases.index(case_num) if case_num in cases else 0
+    prev_case = cases[idx - 1] if idx > 0 else None
+    next_case = cases[idx + 1] if idx < len(cases) - 1 else None
+
+    # Find matching videos
+    input_video = os.path.join("input", f"{case_num}.mp4")
+    output_videos = [f for f in os.listdir(case_dir) if f.endswith(".mp4")]
+    output_video = os.path.join(run_path, f"case_{case_num}", output_videos[0]) if output_videos else None
+
+    # Read log
+    log_content = ""
+    if os.path.exists(log_file):
+        with open(log_file, "r", encoding="utf-8", errors="ignore") as f:
+            log_content = f.read()
+
+    current_case = {
+        "num": case_num,
+        "input_video": input_video if os.path.exists(os.path.join(BASE_DIR, input_video)) else None,
+        "output_video": output_video,
+        "log_file": log_file,
+        "log_content": log_content
+    }
+
+    runs = [f for f in os.listdir(OUTPUTS_DIR) if f.startswith("test_run_")]
+    runs.sort(reverse=True)
+
+    return render_template_string(
+        HTML_TEMPLATE,
+        runs=runs,
+        selected_run=run_folder,
+        current_case=current_case,
+        prev_case=prev_case,
+        next_case=next_case
+    )
+
+
+@app.route("/files/<path:path>")
+def serve_file(path):
+    """Serve videos and logs."""
+    abs_path = os.path.join(BASE_DIR, path)
+    directory, filename = os.path.split(abs_path)
+    return send_from_directory(directory, filename)
+
+
+# ---- Main ----
+if __name__ == "__main__":
+    print("🚀 Launching DRS Viewer at: http://127.0.0.1:5000/")
+    app.run(debug=False)

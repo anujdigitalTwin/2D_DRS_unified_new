@@ -1,0 +1,30 @@
+{
+  "video": "output_video.mp4",
+  "overlays": [
+    {
+      "category": "Pitching",
+      "image_index": 0,
+      "start_frame": 52
+    },
+    {
+      "category": "Impact",
+      "image_index": 1,
+      "start_frame": 64
+    },
+    {
+      "category": "Hitting",
+      "image_index": 1,
+      "start_frame": 65
+    },
+    {
+      "category": "Decision",
+      "image_index": 0,
+      "start_frame": 65
+    },
+    {
+      "category": "PlayerReview",
+      "image_index": 0,
+      "start_frame": 65
+    }
+  ]
+}

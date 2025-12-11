@@ -1,0 +1,13 @@
+output*
+utils/__pycache__/Drs_main.cpython-313.pyc
+utils/__pycache__/LBWDetection.cpython-313.pyc
+resized*.mp4
+final*.mp4
+ballPark12Nov/
+data/
+input/
+input_40/
+temp_uploads/
+__pycache__
+intermediate_output_*.mp4
+*.pt

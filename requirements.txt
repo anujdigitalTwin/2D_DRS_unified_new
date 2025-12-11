@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+ultralytics
+opencv-python-headless
+numpy
+python-multipart
+python-dotenv
+torch
+numpy
+pandas
+scipy
+moviepy==1.0.3
+Pillow
+requests
