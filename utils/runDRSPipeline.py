@@ -20,7 +20,7 @@ def run_drs_pipeline(
     ROOT_DIR = os.path.dirname(BASE_DIR)
     OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
 
-    TRACKNET_V3_SCRIPT = os.path.join(ROOT_DIR, "AI_models", "Tracknetv3.py")
+    TRACKNET_V3_SCRIPT = os.path.join("utils", "track_net_v3", "Tracknetv3.py")
     TRACKNET_MODEL = os.path.join(ROOT_DIR, "AI_models", "TrackNet_best.pt")
     TRACKNET_MODEL_inpaint = os.path.join(ROOT_DIR, "AI_models", "InpaintNet_best.pt")
     os.makedirs(OUTPUT_DIR, exist_ok=True)
