@@ -318,22 +318,26 @@ class LBWDetectionModel:
                  input_video_path=None,
                  stump_img_path=None,
                  output_dir="output",
-                 yolo_model_path="None",
-                 tracknet_model_path="None"):
+                 yolo_model_path_stump =None,
+                 yolo_model_path = None,
+                 tracknet_model_path =None):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    
+        if yolo_model_path_stump is None:
+            yolo_model_path_stump = os.path.join("AI_models", "stump_detection.pt")
+
         if yolo_model_path is None:
-            yolo_model_path = os.path.join("utils", "stump_detection.pt")
+            yolo_model_path = os.path.join("AI_models", "ball_segmentation.pt")
 
         if tracknet_model_path is None:
-            tracknet_model_path = os.path.join("utils","track_net_v4", "model_1.keras")
+            tracknet_model_path = os.path.join("AI_models", "model_1.keras")
 
-        print("➡ Using Stump Model:", yolo_model_path)
+        print("➡ Using Stump Model:", yolo_model_path_stump)
         print("➡ Using TrackNet Model:", tracknet_model_path)
         # Load models
-        self.ball_detection_model = YOLO('ball_segmentation.pt').to(self.device)
+        self.ball_detection_model = YOLO(yolo_model_path).to(self.device)
         print("Ball detection Model is:", self.ball_detection_model.info())
-        self.stump_detection_model = YOLO('stump_detection.pt').to(self.device)
+        self.stump_detection_model = YOLO(yolo_model_path_stump).to(self.device)
         print("Stump detection Model is:", self.stump_detection_model.info())
         self.stump_img_path = None
         self.input_video_path = None
@@ -3402,6 +3406,7 @@ class LBWDetectionModel:
             self.input_video_path = input_video_path
             self.stump_img_path = stump_img_path
             self.output_video_path = "intermediate_output_" + os.path.basename(self.input_video_path)
+            print("Output video will be saved to:", self.output_video_path)
             
             if not os.path.exists(self.stump_img_path):
                 raise FileNotFoundError("Stump image file does not exist. Check the path.")

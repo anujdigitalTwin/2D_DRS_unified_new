@@ -4,7 +4,9 @@ import torch
 import pandas as pd
 from utils.track_net_v2.new_utils import*
 
-def run_tracknet(video_file: str, model_file=fr"C:\Digital twin\DRS-12-11-2025\2D-DRS\utils\track_net_v2\TrackNetV2.pt"):
+DEFAULT_TRACKNET_V2  = os.path.join("AI_models", "TrackNetV2.pt")
+
+def run_tracknet(video_file: str, model_file= DEFAULT_TRACKNET_V2):
 
     print("\n==============================")
     print("🎯 TrackNet Ball Tracking Started")

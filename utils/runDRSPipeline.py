@@ -20,8 +20,9 @@ def run_drs_pipeline(
     ROOT_DIR = os.path.dirname(BASE_DIR)
     OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
 
-    TRACKNET_V3_SCRIPT = os.path.join(ROOT_DIR, "utils", "track_net_v3", "Tracknetv3.py")
-    TRACKNET_MODEL = os.path.join(ROOT_DIR, "utils", "track_net_v3", "TrackNet_best.pt")
+    TRACKNET_V3_SCRIPT = os.path.join(ROOT_DIR, "AI_models", "Tracknetv3.py")
+    TRACKNET_MODEL = os.path.join(ROOT_DIR, "AI_models", "TrackNet_best.pt")
+    TRACKNET_MODEL_inpaint = os.path.join(ROOT_DIR, "AI_models", "InpaintNet_best.pt")
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     # -----------------------------
@@ -52,7 +53,7 @@ def run_drs_pipeline(
 
         # Run the actual TrackNetV3 script
        
-        cmd = f'python "{TRACKNET_V3_SCRIPT}" --video "{input_video_path}" --tracknet "{TRACKNET_MODEL}" --output_dir "{OUTPUT_DIR}"'
+        cmd = f'python "{TRACKNET_V3_SCRIPT}" --video "{input_video_path}" --tracknet "{TRACKNET_MODEL}" --inpaint {TRACKNET_MODEL_inpaint} --output_dir "{OUTPUT_DIR}"'
 
         print("▶ Running:", cmd)
         os.system(cmd)

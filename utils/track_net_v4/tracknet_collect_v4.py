@@ -63,7 +63,7 @@ def collect_data_tracknet_v4(self, draw_bboxes=False):
                 try:
                     print("🔵 Loading TrackNet V4 model...")
 
-                    tracknet_model_path = os.path.join("utils", "track_net_v4", "model_1.keras")
+                    tracknet_model_path = os.path.join("AI_models", "model_1.keras")
 
                     if not os.path.exists(tracknet_model_path):
                         raise FileNotFoundError("❌ TrackNet V4 model file missing: " + tracknet_model_path)

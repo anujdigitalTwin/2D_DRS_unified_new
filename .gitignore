@@ -11,3 +11,4 @@ temp_uploads/
 __pycache__
 intermediate_output_*.mp4
 *.pt
+AI_models/
