@@ -62,13 +62,13 @@ def run_model_inference(model, frames):
         rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
         stacked_channels.append(rgb)
 
-    # (H, W, 3) * 3 -> (H, W, 9)
+    # (H, W, 3) * 3 -> (H, W, 9)c
     input_hwc9 = np.concatenate(stacked_channels, axis=2)
 
     # Add batch dimension, normalize
     input_batch = input_hwc9.reshape((1, INPUT_HEIGHT, INPUT_WIDTH, 9)).astype("float32") / 255.0
     # Fix shape: convert to (1, 9, 288, 512) for TrackNet
-    # input_batch = np.transpose(input_batch, (0, 3, 1, 2))
+    input_batch = np.transpose(input_batch, (0, 3, 1, 2))
 
     start = time.time()
     predictions = model.predict(input_batch, batch_size=BATCH_SIZE, verbose=0)
