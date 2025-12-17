@@ -13,18 +13,26 @@ def run_drs_pipeline(
 ):
 
     load_dotenv()
+
     MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
     print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
 
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     ROOT_DIR = os.path.dirname(BASE_DIR)
-    OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
 
-    TRACKNET_V3_SCRIPT = os.path.join("utils", "track_net_v3", "Tracknetv3.py")
-    TRACKNET_MODEL = os.path.join(ROOT_DIR, "AI_models", "TrackNet_best.pt")
-    TRACKNET_MODEL_inpaint = os.path.join(ROOT_DIR, "AI_models", "InpaintNet_best.pt")
+    # ✅ DEFINE OUTPUT_DIR FIRST
+    OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
+    # ✅ NOW create run-specific folder
+    from datetime import datetime
+    timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
+    folder_name = f"{MODEL_VERSION}_{timestamp}"
+
+    output_dir = os.path.join(OUTPUT_DIR, folder_name)
+    os.makedirs(output_dir, exist_ok=True)
+
+    print("📂 Output directory:", output_dir)
     # -----------------------------
     # STEP 0: FIX STUMP IMAGE SIZE
     # -----------------------------
@@ -82,7 +90,8 @@ def run_drs_pipeline(
     result = lbw_model.get_result(
         input_video_path=input_video_path,
         stump_img_path=stump_img_path,
-        righty=batsman_side
+        righty=batsman_side,
+        output_dir=output_dir 
     )
 
     print("✅ LBW Detection Completed")

@@ -12,3 +12,5 @@ __pycache__
 intermediate_output_*.mp4
 *.pt
 AI_models/
+venv/
+.venv/

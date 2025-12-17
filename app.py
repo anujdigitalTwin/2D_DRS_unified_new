@@ -1,4 +1,3 @@
-# app.py
 import io
 import os
 import json
@@ -7,8 +6,15 @@ from typing import List, Literal
 
 import cv2
 import numpy as np
+##########################
+from fastapi.requests import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+import traceback
+#######################
+
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
 from pydantic import BaseModel, ValidationError
 from ultralytics import YOLO
 from utils.runDRSPipeline import run_drs_pipeline  # Make sure this imports your function correctly
@@ -206,17 +212,75 @@ async def balltracking(
 
     print("[balltracking] output_path:", output_video_path, flush=True)
 
-    # Respond with saved files and pipeline result
+    # Verify output video exists
+    if not os.path.exists(output_video_path):
+        raise HTTPException(status_code=500, detail=f"Output video not found at: {output_video_path}")
+
+    # Prepare JSON metadata to include in response headers
+    response_metadata = {
+        "ok": True,
+        "saved_dir": batch_dir,
+        "files": {
+            "replay": replay_name,
+            "stump_detection_result": stump_name,
+            "meta_json": meta_name,
+        },
+        "meta": meta_obj.dict(),
+        "output_video": output_video_path
+    }
+
+    # Return video file with JSON metadata in headers
+    return FileResponse(
+        path=output_video_path,
+        media_type="video/mp4",
+        filename=os.path.basename(output_video_path),
+        headers={
+            "X-Response-Metadata": json.dumps(response_metadata),
+            "Content-Disposition": f'attachment; filename="{os.path.basename(output_video_path)}"'
+        }
+    )
+
+
+# ==============================
+# Global Exception Handlers
+# ==============================
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
     return JSONResponse(
-        {
-            "ok": True,
-            "saved_dir": batch_dir,
-            "files": {
-                "replay": replay_name,
-                "stump_detection_result": stump_name,
-                "meta_json": meta_name,
-            },
-            "meta": meta_obj.dict(),
-            "output_video": output_video_path
+        status_code=exc.status_code,
+        content={
+            "ok": False,
+            "error": exc.detail,
+            "path": str(request.url)
+        }
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={
+            "ok": False,
+            "error": "Validation error",
+            "details": exc.errors(),
+            "path": str(request.url)
+        }
+    )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    # Print full error in server logs
+    traceback.print_exc()
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "ok": False,
+            "error": "Internal server error",
+            "message": str(exc),
+            "path": str(request.url)
         }
     )

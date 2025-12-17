@@ -7,6 +7,7 @@ import pandas as pd
 import numpy as np
 from moviepy.editor import VideoFileClip, ImageClip, CompositeVideoClip, vfx
 from datetime import datetime
+from dotenv import load_dotenv
 # ----------------------------
 # CONFIGURATION
 # -----------------------------
@@ -35,8 +36,24 @@ def safe_write(out, frame):
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 
+
+# data folder → utils/data
+DATA_DIR = os.path.join(BASE_DIR, "data")
+load_dotenv()
+
+MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
+print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
+
 OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
 INPUT_DIR = os.path.join(ROOT_DIR, "input")
+
+# ✅ NOW create run-specific folder
+from datetime import datetime
+timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
+folder_name = f"{MODEL_VERSION}_{timestamp}"
+
+output_dir = os.path.join(OUTPUT_DIR, folder_name)
+os.makedirs(output_dir, exist_ok=True)
 
 IMAGES_DIR = os.path.join(ROOT_DIR, "images")
 ASSETS_DIR = IMAGES_DIR
@@ -631,21 +648,36 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, revi
     
 
     # Use value from .env OR fallback
+
     # read model version directly and fallback to "unknown"
-    model_version = os.getenv("MODEL_VERSION", "unknown")
+    # model_version = os.getenv("MODEL_VERSION", "unknown")
 
     # Extract base filename (e.g., 002.mp4)
     filename = os.path.basename(og_video_path)
+    final_name = f"final_{filename}"
+    
 
-    # Create timestamp WITHOUT YEAR → DD-MM_HH-MM-SS
-    timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
+    # # Create timestamp WITHOUT YEAR → DD-MM_HH-MM-SS
+    # timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
 
-    # Build final name
-    final_name = f"{model_version}_{timestamp}_final_{filename}"
 
-    # Save inside output folder (ensure OUTPUT_DIR is defined at module level)
-    output_path = os.path.join(OUTPUT_DIR, final_name)
 
+    #     # Create subfolder name
+    # folder_name = f"{model_version}_{timestamp}"
+
+    # # Full output folder path → utils/data/<model_version>_<timestamp>/
+    # output_dir = os.path.join(OUTPUT_DIR, folder_name)
+
+    #     # Create folder safely
+    # os.makedirs(output_dir, exist_ok=True)
+
+
+    # # Build final name
+    # final_name = f"{model_version}_{timestamp}_final_{filename}"
+
+    # Full output video path
+    output_path = os.path.join(output_dir, final_name)
+    # output_path = os.path.join(output_dir, final_name)
     # Render output video
     slow_clip.write_videofile(output_path, codec="libx264", audio_codec="aac", fps=10)
 

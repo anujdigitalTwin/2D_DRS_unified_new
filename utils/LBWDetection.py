@@ -26,7 +26,7 @@ warnings.filterwarnings('ignore')
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(os.path.dirname(BASE_DIR))  # go to project root
-OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
+OUTPUT_DIR = os.path.join(ROOT_DIR, "data")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 from dotenv import load_dotenv
@@ -399,9 +399,6 @@ class LBWDetectionModel:
         print("👉 LBWDetection MODEL_VERSION =", MODEL_VERSION)
         
 
-
-
-
     def detect_and_crop(self, image, class_name='stumps'):
         if self.CROPS == [] or self.TEMP_DIR is None:
             results = self.stump_detection_model(image)[0]
@@ -736,7 +733,7 @@ class LBWDetectionModel:
                 print(f"🟦 Extension: Spline (safe dir) | impact_y={impact_y:.1f}, y_limit={y_limit:.1f}")
 
             except Exception as e:
-                print(f"⚠️ Spline failed ({e}) → linear fallback")
+                # print(f"⚠️ Spline failed ({e}) → linear fallback")
                 x_vals = np.full(20, impact_x)
                 y_vals = np.linspace(impact_y, y_limit, num=20)
         else:
@@ -3401,11 +3398,15 @@ class LBWDetectionModel:
 
         # cv2.imwrite(self.output_image_path, self.RESULT_FRAME)
 
-    def get_result(self, input_video_path, stump_img_path, righty = True):
+    def get_result(self, input_video_path, stump_img_path,output_dir, righty = True):
         try:
             self.input_video_path = input_video_path
             self.stump_img_path = stump_img_path
-            self.output_video_path = "intermediate_output_" + os.path.basename(self.input_video_path)
+            self.output_video_path = os.path.join(
+    output_dir,
+    "intermediate_output_" + os.path.basename(self.input_video_path)
+)
+            # self.output_video_path = "intermediate_output_" + os.path.basename(self.input_video_path)
             print("Output video will be saved to:", self.output_video_path)
             
             if not os.path.exists(self.stump_img_path):
