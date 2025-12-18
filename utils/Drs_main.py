@@ -82,7 +82,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
         DETECTED_BOXES, FINAL_TRAJECTORY_POINTS
     ) = result
     
-    NO_TRAJECTORY = (PITCHING_RESULT == 2 and IMPACT_RESULT == 1)
+    NO_TRAJECTORY = (PITCHING_RESULT == 2 or IMPACT_RESULT == 1)
 
     cap = cv2.VideoCapture(video_path)
     fps = int(cap.get(cv2.CAP_PROP_FPS))
