@@ -1,417 +1,211 @@
 import os
 import math
 import cv2
-import json
 import tempfile
 import pandas as pd
 import numpy as np
 from moviepy.editor import VideoFileClip, ImageClip, CompositeVideoClip, vfx
 from datetime import datetime
 from dotenv import load_dotenv
+from scipy.signal import savgol_filter
+
 # ----------------------------
 # CONFIGURATION
-# -----------------------------
-
-
-
-
-###############################
-# RUN_STATE = {"logged": set()}
-
-# def log_once(message: str):
-#     if message not in RUN_STATE["logged"]:
-#         print(message)
-#         RUN_STATE["logged"].add(message)
-###############################
+# ----------------------------
 
 def safe_write(out, frame):
-    """Ensure frame is 3-channel before writing to video."""
     if frame is None:
         return
     if len(frame.shape) == 2:
         frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
     out.write(frame)
 
-# --- Base directory (your project root)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 
-
-# data folder → utils/data
-DATA_DIR = os.path.join(BASE_DIR, "data")
 load_dotenv()
+MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
 
-# MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
-# print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
-
-# OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
-# INPUT_DIR = os.path.join(ROOT_DIR, "input")
-
-# ✅ NOW create run-specific folder
-# from datetime import datetime
-# timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
-# folder_name = f"{MODEL_VERSION}_{timestamp}"
-
-# output_dir = os.path.join(OUTPUT_DIR, folder_name)
-# os.makedirs(output_dir, exist_ok=True)
-
+OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
 IMAGES_DIR = os.path.join(ROOT_DIR, "images")
+from datetime import datetime
+timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
+folder_name = f"{MODEL_VERSION}_{timestamp}"
+output_dir = os.path.join(OUTPUT_DIR, folder_name)
+os.makedirs(output_dir, exist_ok=True)
 ASSETS_DIR = IMAGES_DIR
 SPONSOR_LOGO = os.path.join(ASSETS_DIR, "sponsor.png")
 
-LINE_COLOR_1 = (85, 45, 0)
 LINE_COLOR_0 = (85, 45, 255)
-BALL_COLOR = (0, 0, 0)
-# LINE_THICKNESS = 16
+LINE_COLOR_1 = (85, 45, 0)
 
-BALL_RADIUS = 10
-ALPHA = 0.75
 FREEZE_DURATION = 1
+HOLD_DURATION = 50
 
-HOLD_DURATION = 50  # frames to hold last frame
-LINE_ALPHA = 0.5  # line overlay transparency
+# ----------------------------
+# TRAJECTORY HELPERS
+# ----------------------------
 
-# -----------------------------
-# PART 1: TRAJECTORY GENERATION (to temp file)
-# -----------------------------
+def smooth_trajectory(points, window=9, poly=3):
+    if len(points) < window:
+        return points
+    if window % 2 == 0:
+        window += 1
+    xs = savgol_filter([p[1] for p in points], window, poly)
+    ys = savgol_filter([p[2] for p in points], window, poly)
+    return [(p[0], int(xs[i]), int(ys[i]), p[3]) for i, p in enumerate(points)]
+
+def densify_trajectory(points, factor=4):
+    dense = []
+    for i in range(len(points) - 1):
+        f1, x1, y1, fl1 = points[i]
+        f2, x2, y2, fl2 = points[i + 1]
+        for t in np.linspace(0, 1, factor, endpoint=False):
+            dense.append((f1,
+                          int(x1 * (1 - t) + x2 * t),
+                          int(y1 * (1 - t) + y2 * t),
+                          fl2))
+    dense.append(points[-1])
+    return dense
+
+def lerp_color(c1, c2, t):
+    return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
+
+# ----------------------------
+# PART 1: TRAJECTORY VIDEO
+# ----------------------------
+
 def generate_trajectory_video_to_memory(video_path, stump_img_path, result, decision, review):
     (
-        output_image_path,
-        output_video_path,
-        PITCH_FRAME,
-        IMPACT_FRAME,
-        HITTING_FRAME,
-        FULL_TOSS_FLAG,
-        seaming,
-        PITCHING_RESULT,
-        IMPACT_RESULT,
-        HITTING_RESULT,
-        DETECTED_BOXES,
-        FINAL_TRAJECTORY_POINTS
+        _, _, PITCH_FRAME, IMPACT_FRAME, _, _,
+        _, PITCHING_RESULT, IMPACT_RESULT, _,
+        DETECTED_BOXES, FINAL_TRAJECTORY_POINTS
     ) = result
 
-    #  # ✅ Fix undefined variable issue
-    pitching = PITCHING_RESULT
-    impact = IMPACT_RESULT
-    hitting = HITTING_RESULT
-    LINE_THICKNESS = DETECTED_BOXES[0][0]//50  # Dynamic thickness based on video width
-    print(f"📝 FINAL_TRAJECTORY_POINTS is : {FINAL_TRAJECTORY_POINTS}")
-        # --- Load ball image ---
-    ball_img = cv2.imread(os.path.join(IMAGES_DIR, "ball.png"), cv2.IMREAD_UNCHANGED)
-    if ball_img is None:
-        raise FileNotFoundError("⚠️ ball.png not found in IMAGES_DIR")
-
-    # --- Proper scaling based on stump width ---
-    # Compute scaling based on stump geometry
-    stump_width = min(DETECTED_BOXES, key=lambda stump: stump[1])[2] -  min(DETECTED_BOXES, key=lambda stump: stump[1])[0]
-    ball_target_width = stump_width * 0.45  # tune between 0.35–0.45
-    scale = ball_target_width / ball_img.shape[1]
-
-    ball_img = cv2.resize(ball_img, (0, 0), fx=scale, fy=scale)
-    bh, bw = ball_img.shape[:2]
-        
-
-    
-    def put_ball(frame, x, y, shadow_opacity=0.4):
-        x, y = int(x), int(y)
-        bh, bw = ball_img.shape[:2]
-
-        x1, y1 = x - bw // 2, y - bh // 2
-        x2, y2 = x1 + bw, y1 + bh
-
-        # Skip if ball goes out of frame
-        if x1 < 0 or y1 < 0 or x2 > frame.shape[1] or y2 > frame.shape[0]:
-            return
-
-        roi = frame[y1:y2, x1:x2]
-
-        # ✅ Use alpha blending (handles transparent PNG correctly)
-        if ball_img.shape[2] == 4:
-            # Extract alpha channel
-            alpha_ball = ball_img[:, :, 3] / 255.0
-            alpha_frame = 1.0 - alpha_ball
-
-            # -------------------------------
-            # 🟤 Add soft shadow below the ball
-            # -------------------------------
-            shadow_offset = (4, 4)  # pixels (x, y)
-            shadow_blur = 7
-            # shadow_opacity = 0.4
-
-            # Create shadow mask from alpha
-            shadow_mask = (alpha_ball * 255).astype(np.uint8)
-            shadow = cv2.cvtColor(shadow_mask, cv2.COLOR_GRAY2BGR)
-            shadow = cv2.GaussianBlur(shadow, (shadow_blur, shadow_blur), 0)
-
-            # Shift shadow
-            M = np.float32([[1, 0, shadow_offset[0]], [0, 1, shadow_offset[1]]])
-            shadow = cv2.warpAffine(shadow, M, (bw, bh))
-
-            # Dark shadow color
-            dark_shadow = np.zeros_like(shadow)
-            dark_shadow[:] = (0, 0, 0)
-
-            # Blend shadow with region of interest
-            alpha_shadow = (shadow[:, :, 0] / 255.0) * shadow_opacity
-            for c in range(3):
-                roi[:, :, c] = (alpha_shadow * dark_shadow[:, :, c] + (1 - alpha_shadow) * roi[:, :, c])
-
-            # -------------------------------
-            # ⚪ Apply brightened and glowing ball
-            # -------------------------------
-            bright_ball = cv2.convertScaleAbs(ball_img[:, :, :3], alpha=1, beta=8)
-            glow = cv2.GaussianBlur(bright_ball, (3, 3), 0)
-            bright_ball = cv2.addWeighted(bright_ball, 1.0, glow, 0.2, 0)
-
-            # Blend ball over frame
-            for c in range(3):
-                roi[:, :, c] = (alpha_ball * bright_ball[:, :, c] + alpha_frame * roi[:, :, c])
-        else:
-            # Non-transparent case
-            bright_ball = cv2.convertScaleAbs(ball_img[:, :, :3], alpha=1.3, beta=25)
-            roi[:] = bright_ball
-
-        frame[y1:y2, x1:x2] = roi
-
-   
-
-
-    # Build JSON structure
-    data = {
-        "video": os.path.basename(output_video_path),
-        "overlays": [
-            {"category": "Pitching", "image_index": PITCHING_RESULT, "start_frame": PITCH_FRAME},
-            {"category": "Impact",   "image_index": IMPACT_RESULT, "start_frame": IMPACT_FRAME},
-            {"category": "Hitting",  "image_index": HITTING_RESULT, "start_frame": HITTING_FRAME},
-            {"category": "Decision", "image_index": decision, "start_frame": 0},
-            {"category": "PlayerReview",   "image_index": review, "start_frame": 0} 
-        ]   
-    }
-    # Load JSON to extract frame info
-    # with open(json_path, "r") as f:
-    #     data = json.load(f)
-    overlays = {item["category"]: item for item in data["overlays"]}
-    pitching_frame = overlays["Pitching"]["start_frame"]
-    impact_frame = overlays["Impact"]["start_frame"]
-    print(f"📊 Frames → Pitching: {pitching_frame}, Impact: {impact_frame}")
-
-    # Load CSV + Video
-    # df = pd.read_csv(csv_path)
-    df = FINAL_TRAJECTORY_POINTS
     cap = cv2.VideoCapture(video_path)
     fps = int(cap.get(cv2.CAP_PROP_FPS))
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    print(f"🎬 Input Video: {width}x{height}px @ {fps} FPS")
 
-    # Load overlay image
-    overlay_img = cv2.imread(stump_img_path)
-    if overlay_img is None:
-        raise FileNotFoundError("⚠️ Overlay image not found.")
-    overlay_img = cv2.resize(overlay_img, (width, height))
-
-
-    ###### Stump Line overlay Generation ######
-    # box_a, box_b = DETECTED_BOXES
-    box_a, box_b = max(DETECTED_BOXES, key=lambda stump: stump[1]),min(DETECTED_BOXES, key=lambda stump: stump[1])  # near and far stumps
-    x1a, y1a, x2a, y2a = box_a
-    x1b, y1b, x2b, y2b = box_b
-    # FIXED: Ensure 'a' near (higher avg y), 'b' far (lower avg y)
-    avg_y_a = (y1a + y2a) / 2.0
-    avg_y_b = (y1b + y2b) / 2.0
-    if avg_y_a > avg_y_b:
-        # Swap for near/far
-        x1a, y1a, x2a, y2a, x1b, y1b, x2b, y2b = x1b, y1b, x2b, y2b, x1a, y1a, x2a, y2a
-    pts = np.array([[x2b, y2b], [x2a, y2a], [x1a, y2a], [x1b, y2b]], np.int32).reshape((-1, 1, 2))
-    IN_LINE = [[x2b, y2b], [x2a, y2a], [x1a, y2a], [x1b, y2b]]
-    h, w = overlay_img.shape[:2]
-    mask = np.zeros((h, w), dtype=np.uint8)
-    cv2.fillPoly(mask, [pts], 255)
-    y_idx, x_idx = np.where(mask == 255)
-    if len(y_idx) > 0:
-        positions = np.column_stack((x_idx, y_idx)).astype(np.float32)
-        # Near edge mid: bottom mid of near stumps
-        near_mid = np.array([(x1a + x2a) / 2.0, y2a], dtype=np.float32)
-        # Far edge mid: bottom mid of far stumps
-        far_mid = np.array([(x1b + x2b) / 2.0, y2b], dtype=np.float32)
-        V = far_mid - near_mid
-        length = np.linalg.norm(V)
-        if length > 0:
-            V_unit = V / length
-            dists = np.dot(positions - near_mid, V_unit)
-            normalized = np.clip(dists / length, 0, 1)
-            # FIXED: Gradient: full (1.0) at 0% to 0 at 25% (linear), 0 beyond
-            varying_opacity = np.clip(1.0 - (normalized / 0.25), 0, 1)
-            blend_factors = 0.75 * varying_opacity  # Base 0.75 scaled to fade
-        else:
-            blend_factors = np.full(len(y_idx), 0.75)
-        # FIXED: Per-pixel blend yellow with varying factor
-        annotated_float = overlay_img[y_idx[:, np.newaxis], x_idx[:, np.newaxis], :].astype(np.float32)
-        yellow = np.array([0, 255, 255], dtype=np.float32)
-        yellow_exp = yellow[np.newaxis, np.newaxis, :] * blend_factors[:, np.newaxis, np.newaxis]
-        img_contrib = annotated_float * (1 - blend_factors[:, np.newaxis, np.newaxis])
-        blended = img_contrib + yellow_exp
-        blended = np.clip(blended, 0, 255).astype(np.uint8)
-        # Set back to image
-        overlay_img[y_idx[:, np.newaxis], x_idx[:, np.newaxis], :] = blended
-    ###########################################
-
-
-    print("🚀 Generating trajectory overlay video...")
-    # Temporary file for trajectory output
     temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
-    temp_path = temp_file.name
-    temp_file.close()
+    out = cv2.VideoWriter(
+        temp_file.name,
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height)
+    )
 
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    out = cv2.VideoWriter(temp_path, fourcc, fps, (width, height))
-    print(f"💾 Temporary trajectory video path: {temp_path}")
-    # Extract trajectory points
-    trajectory_points = []
+    # Load stump overlay
+    stump_overlay = cv2.imread(stump_img_path)
+    stump_overlay = cv2.resize(stump_overlay, (width, height))
+
+    # Load ball
+    ball_img = cv2.imread(os.path.join(IMAGES_DIR, "ball.png"), cv2.IMREAD_UNCHANGED)
+    stump_width = abs(DETECTED_BOXES[0][2] - DETECTED_BOXES[0][0])
+    scale = (stump_width * 0.45) / ball_img.shape[1]
+    ball_img = cv2.resize(ball_img, (0, 0), fx=scale, fy=scale)
+
+    def put_ball(frame, x, y):
+        bh, bw = ball_img.shape[:2]
+        x, y = int(x), int(y)
+        x1, y1 = x - bw // 2, y - bh // 2
+        x2, y2 = x1 + bw, y1 + bh
+        if x1 < 0 or y1 < 0 or x2 > frame.shape[1] or y2 > frame.shape[0]:
+            return
+        roi = frame[y1:y2, x1:x2]
+        alpha = ball_img[:, :, 3] / 255.0
+        for c in range(3):
+            roi[:, :, c] = alpha * ball_img[:, :, c] + (1 - alpha) * roi[:, :, c]
+        frame[y1:y2, x1:x2] = roi
+
+    # Build trajectory
+    df = FINAL_TRAJECTORY_POINTS
+    trajectory = []
     for _, row in df.iterrows():
-        cx, cy, flag, fnum = float(row['cx']), float(row['cy']), int(row['predicted']), int(row['frame'])
+        cx, cy = float(row["cx"]), float(row["cy"])
         if cx <= 1 and cy <= 1:
             cx, cy = int(cx * width), int(cy * height)
-        else:
-            cx, cy = int(cx), int(cy)
-        trajectory_points.append((fnum, cx, cy, flag))
+        trajectory.append((int(row["frame"]), cx, cy, int(row["predicted"])))
 
-    # Get pitching & impact coords
-    pitch_row = df[df['frame'] == pitching_frame]
-    impact_row = df[df['frame'] == impact_frame]
-    
-    if not pitch_row.empty and not impact_row.empty:
-        px, py = float(pitch_row.iloc[0]['cx']), float(pitch_row.iloc[0]['cy'])
-        ix, iy = float(impact_row.iloc[0]['cx']), float(impact_row.iloc[0]['cy'])
-        if px <= 1 and py <= 1:
-            px, py = int(px * width), int(py * height)
-        if ix <= 1 and iy <= 1:
-            ix, iy = int(ix * width), int(iy * height)
-    else:
-        px, py, ix, iy = 0, 0, 0, 0
+    trajectory = densify_trajectory(smooth_trajectory(trajectory))
 
+    pitch = df[df["frame"] == PITCH_FRAME].iloc[0]
+    impact = df[df["frame"] == IMPACT_FRAME].iloc[0]
+    px, py = int(pitch["cx"] * width), int(pitch["cy"] * height)
+    ix, iy = int(impact["cx"] * width), int(impact["cy"] * height)
 
-    frame_index = 0
-    freeze_done = False
+    # Read until freeze
+    frame_idx = 0
+    freeze_frame = None
 
     while True:
         ret, frame = cap.read()
         if not ret:
             break
-
-        if frame_index < impact_frame or (frame_index == impact_frame and pitching != 2):
-            row = df[df['frame'] == frame_index]
-            if not row.empty:
-                cx, cy = float(row.iloc[0]['cx']), float(row.iloc[0]['cy'])
-                if cx <= 1 and cy <= 1:
-                    cx, cy = int(cx * width), int(cy * height)
-                else:
-                    cx, cy = int(cx), int(cy)
-                # 
-                
-            out.write(frame)
-
-        # ✅ Freeze moment when ball reaches impact frame
-        if frame_index == impact_frame - 1:
+        out.write(frame)
+        if frame_idx == IMPACT_FRAME - 1:
             freeze_frame = frame.copy()
-            print("⏸️ Freezing frame at impact moment...")
-            # Always show pitching point
-            # cv2.circle(freeze_frame, (int(px), int(py)), 10, (0, 0, 255), -1)
-            put_ball(freeze_frame, px, py)
-            
-            # Show impact point only if pitching is NOT outside leg
-            if pitching != 2:
-                put_ball(freeze_frame, ix, iy)
-                # cv2.circle(freeze_frame, (int(ix), int(iy)), 10, (0, 0, 255), -1)
-
-            # Blend stump overlay with freeze frame
-            freeze_with_overlay = cv2.addWeighted(overlay_img, 0.7, freeze_frame, 0.3, 0)
-
-            for _ in range(int(FREEZE_DURATION * fps)):
-                safe_write(out, freeze_with_overlay)
-
-            freeze_done = True
             break
+        frame_idx += 1
 
-        frame_index += 1
+    # ✅ STUMP BLENDED ONCE
+    freeze_frame = cv2.addWeighted(stump_overlay, 0.7, freeze_frame, 0.3, 0)
+    BASE_FRAME = freeze_frame.copy()
 
+    put_ball(BASE_FRAME, px, py)
+    put_ball(BASE_FRAME, ix, iy)
 
-    # ✅ After freeze, draw only what's required (no duplicate dots)
-    hold_last_frame = None
-    if freeze_done:
-        overlay = freeze_with_overlay.copy()
-        
-        if pitching == 2:
-            # Pitching outside leg — no trajectory
-            print("🏏 Pitching outside leg — showing only Pitching point.")
-            out.write(overlay)
+    for _ in range(int(FREEZE_DURATION * fps)):
+        safe_write(out, BASE_FRAME)
 
-        elif impact == 1:
-            # Impact outside — show both pitching + impact only (no trajectory)
-            print("🏏 Impact outside — showing Pitching and Impact points only.")
-            out.write(overlay)
+    # Draw trajectory
+    canvas = BASE_FRAME.copy()
+    LINE_THICKNESS = max(6, width // 80)
+    TRAJECTORY_DRAW_TIME = 0.6  # seconds
+    draw_frames = max(1, int(fps * TRAJECTORY_DRAW_TIME))
+    segments_per_frame = math.ceil(len(trajectory) / draw_frames)
 
-        elif impact == 0:
-            # Impact inline — full valid trajectory
-            print("🎯 Valid impact — drawing full trajectory.")
-            
-            for i in range(1, len(trajectory_points)):
-                fnum1, x1, y1, f1 = trajectory_points[i - 1]
-                fnum2, x2, y2, f2 = trajectory_points[i]
-                color = LINE_COLOR_0 if f2 == 0 else LINE_COLOR_1  # 🆕 Based on predicted flag (L1=0, L2=1)
+    i = 1
+    while i < len(trajectory):
+        for _ in range(segments_per_frame):
+            if i >= len(trajectory):
+                break
 
-                cv2.line(overlay, (x1, y1), (x2, y2), color, LINE_THICKNESS, cv2.LINE_AA)
-                if f2 == 1:  # 🆕 Optional: Slight alpha boost only for L2 segments during animation
-                    frame_out = cv2.addWeighted(overlay, LINE_ALPHA + 0.1, freeze_with_overlay, 1 - LINE_ALPHA - 0.1, 0)
-                else:    
-                    frame_out = cv2.addWeighted(overlay, LINE_ALPHA, freeze_with_overlay, 1 - LINE_ALPHA, 0)
-                put_ball(frame_out, x2, y2, 0.0)
-                # cv2.circle(frame_out, (x2, y2), BALL_RADIUS, BALL_COLOR, -1)
-                # frame_out = cv2.GaussianBlur(frame_out, (5, 5), 0) ############# Optional blur for trajectory
-                if fnum2 >= pitching_frame:
-                    put_ball(frame_out, px, py)
-                if fnum2 >= impact_frame:
-                    put_ball(frame_out, ix, iy, 0.0)
-                hold_last_frame = frame_out  # Temporary: will be overridden below for correct layering
-                out.write(frame_out)
-            
-            # 🆕 NEW: Recreate final frame with reverse drawing order (L2 first/under, L1 last/on top)
-            # This ensures L2 is always behind L1 in overlaps for the hold frames
-            final_overlay = freeze_with_overlay.copy()
-            # Get last point for final ball position
-            last_fnum, last_x, last_y, last_flag = trajectory_points[-1]
-            # Draw lines in reverse: start from end (L2 segments first), end at start (L1 on top)
-            for i in range(len(trajectory_points) - 1, 0, -1):
-                fnum1, x1, y1, f1 = trajectory_points[i - 1]
-                fnum2, x2, y2, f2 = trajectory_points[i]
-                color = LINE_COLOR_0 if f2 == 0 else LINE_COLOR_1  # 🆕 Same flag-based coloring
-                cv2.line(final_overlay, (x1, y1), (x2, y2), color, LINE_THICKNESS, cv2.LINE_AA)
-            # Blend once for final (use LINE_ALPHA for consistency with L1)
-            final_frame_out = cv2.addWeighted(final_overlay, LINE_ALPHA, freeze_with_overlay, 1 - LINE_ALPHA, 0)
-            # Add balls to final frame (pitching with shadow, impact/last without)
-            if pitching_frame > 0:  # Assuming valid pitching point
-                put_ball(final_frame_out, px, py)
-            put_ball(final_frame_out, ix, iy, 0.0)
-            put_ball(final_frame_out, last_x, last_y, 0.0)
-            hold_last_frame = final_frame_out
-            
-                # out.write(frame_out)
-    
-        else:
-            print("⚠️ Unknown condition — no trajectory drawn.")
-    for i in range(HOLD_DURATION):
-        safe_write(out, hold_last_frame)
+            _, x1, y1, _ = trajectory[i - 1]
+            _, x2, y2, flag = trajectory[i]
+
+            t = i / (len(trajectory) - 1)
+            color = lerp_color(
+                (200, 220, 255),
+                LINE_COLOR_0 if flag == 0 else LINE_COLOR_1,
+                t
+            )
+            thickness = int(LINE_THICKNESS * (1.6 - 0.9 * t))
+
+            cv2.line(canvas, (x1, y1), (x2, y2),
+                     color, thickness, cv2.LINE_AA)
+            i += 1
+
+        frame_out = canvas.copy()
+        put_ball(frame_out, x2, y2)
+        put_ball(frame_out, px, py)
+        put_ball(frame_out, ix, iy)
+        out.write(frame_out)
+
+    for _ in range(HOLD_DURATION):
+        out.write(canvas)
+
     cap.release()
     out.release()
-    print(f"✅ Trajectory overlay completed (in memory temp: {temp_path})")
-    return temp_path,video_path
+    return temp_file.name, video_path
+
 
 
 
 # -----------------------------
 # PART 2: DRS LOGIC (MoviePy)
 # -----------------------------
-def process_drs_decision(result, input_video_path, og_video_path, decision, review, output_dir):
+def process_drs_decision(result, input_video_path, og_video_path, decision, review):
     (
         output_image_path,
         output_video_path,
@@ -486,31 +280,12 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, revi
     final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
     review_result_img = review_status(final_decision_bool, umpire)
 
-
-
-
     # ------------------------------------------------------
 
     frame_w, frame_h = video.size
-    # ref_w, ref_h = 700, 750  # baseline video
-
-    # # Smaller base multiplier for gentler scaling
-    # scale_factor = 0.035 * math.sqrt((frame_w * frame_h) / (ref_w * ref_h))
-
-    # # Clamp values (prevent too tiny or too large overlays)
-    # scale_factor = max(0.02, min(scale_factor, 0.15))
-
-    # print(f"Video: {frame_w}x{frame_h} → scale_factor = {scale_factor:.4f}")
-
-    # scale_factor = ((frame_w / max(frame_w, frame_h)) + (frame_h / max(frame_w, frame_h))) / 20.0
-
-
     scale_factor = (frame_w / 1920) * 0.10   # Good baseline for cricket broadcast
     scale_factor = max(0.05, min(scale_factor, 0.20))
-    # box_a, box_b = DETECTED_BOXES  # near and far stumps
-    # x1a, y1a, x2a, y2a = box_a
-    # x1b, y1b, x2b, y2b = box_b
-    # print("box_a", "box_b", box_a, box_b)
+ 
 
     box_a, box_b = max(DETECTED_BOXES, key=lambda stump: stump[1]),min(DETECTED_BOXES, key=lambda stump: stump[1])  # near and far stumps
     x1a, y1a, x2a, y2a = box_a
@@ -544,13 +319,6 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, revi
         "ReviewResult": (int(frame_w * 0.70), int(frame_h * 0.55)),
     }
 
-    # def safe_image_clip(image_path, start, end_time, position, scale=0.1):
-    #     if not os.path.exists(image_path):
-    #         print(f"⚠️ Missing overlay: {image_path}")
-    #         return None
-    #     clip = ImageClip(image_path).set_start(start).set_end(end_time).set_pos(position)
-    #     clip = clip.resize(scale)
-    #     return clip
 
     def safe_image_clip(image_path, start, end_time, position, scale_factor):
         """Loads overlay image, scales it based on video resolution, and positions it."""
@@ -637,43 +405,13 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, revi
     # Final render
     final = CompositeVideoClip([clip for clip in clips if clip])
     slow_clip = final.fx(vfx.speedx, factor=0.5)
-    # filename = os.path.basename(og_video_path)
-    # output_path = os.path.join(OUTPUT_DIR, "final_" + filename)
 
-    # slow_clip.write_videofile(output_path, codec="libx264", audio_codec="aac", fps=10)
-
-
-    # print(f"✅ Final DRS video created → {output_path}")
-    # return output_path
-    
-
-    # Use value from .env OR fallback
-
-    # read model version directly and fallback to "unknown"
-    # model_version = os.getenv("MODEL_VERSION", "unknown")
 
     # Extract base filename (e.g., 002.mp4)
     filename = os.path.basename(og_video_path)
     final_name = f"final_{filename}"
     
 
-    # # Create timestamp WITHOUT YEAR → DD-MM_HH-MM-SS
-    # timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
-
-
-
-    #     # Create subfolder name
-    # folder_name = f"{model_version}_{timestamp}"
-
-    # # Full output folder path → utils/data/<model_version>_<timestamp>/
-    # output_dir = os.path.join(OUTPUT_DIR, folder_name)
-
-    #     # Create folder safely
-    # os.makedirs(output_dir, exist_ok=True)
-
-
-    # # Build final name
-    # final_name = f"{model_version}_{timestamp}_final_{filename}"
 
     # Full output video path
     output_path = os.path.join(output_dir, final_name)
