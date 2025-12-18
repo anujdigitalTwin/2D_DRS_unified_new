@@ -14,8 +14,8 @@ def collect_data_yolo(self, draw_bboxes=False):
     # self.frames = []
     frame_number = 0
     # self.ball_detections_df = pd.DataFrame(columns=['frame', 'cx', 'cy', 'method'])
-    self.has_ball_below_stump = False
-    current_positions = []
+    # self.has_ball_below_stump = False
+    # current_positions = []
 
 
     # # Detect stumps once (no drawing)
@@ -58,9 +58,9 @@ def collect_data_yolo(self, draw_bboxes=False):
         self.positions_per_frame[frame_number] = current_positions if current_positions else None
 
         # Update BELOW_STUMP flag (cumulative)
-        if self.selected_stump and current_positions:
-            if current_positions[0][1] > self.selected_stump[1]:
-                self.has_ball_below_stump = True
+        # if self.selected_stump and current_positions:
+        #     if current_positions[0][1] > self.selected_stump[1]:
+        #         self.has_ball_below_stump = True
 
         frame_number += 1
         

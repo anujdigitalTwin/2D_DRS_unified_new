@@ -347,6 +347,7 @@ class LBWDetectionModel:
         # Create random file name for output image
         name = "output_image" + str(np.random.randint(0, 1000)) + ".jpg"
         self.output_image_path = name
+        self.overlayed_stump_image = None
         
         self.COORDINATES = {}  # format {'x1': 0, 'y1': 0, 'x2': 0, 'y2': 0}
         self.DETECTED_BOXES = []
@@ -385,8 +386,8 @@ class LBWDetectionModel:
         self.seaming = None  # Will be computed post-detection
 
         # New: allow using TrackNet CSV instead of running YOLO
-        self.use_tracknet_csv = True
-        self.tracknet_csv_path = None
+        # self.use_tracknet_csv = True
+        # self.tracknet_csv_path = None
         # New: For trajectory splitting
         self.pre_positions = []
         self.post_detected_positions = []
@@ -441,8 +442,9 @@ class LBWDetectionModel:
         - Per-pixel blending: yellow overlay with varying factor on image.
         - Lines unchanged.
         """
+        # annotated_image = image
         annotated_image = image.copy()
-        
+
         if not self.DETECTED_BOXES:
             results = self.stump_detection_model(stump_img)[0]
             # Collect (confidence, box) only for the desired class
@@ -724,13 +726,12 @@ class LBWDetectionModel:
         First pass: Collects all data (frames, positions, flags) without trajectory drawing.
         Assumes stumps are detected once.
         """
-        self._convert_inputs_to_720p()
         # Detect stumps once (no drawing)
-        stump_img = cv2.imread(self.stump_img_path)
-        _ = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
-        if len(self.DETECTED_BOXES) == 2:
-            self.selected_stump = min(self.DETECTED_BOXES, key=lambda stump: stump[1])
-        self.detect_and_crop(stump_img, class_name='stumps')
+        # stump_img = cv2.imread(self.stump_img_path)
+        # _ = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
+        # if len(self.DETECTED_BOXES) == 2:
+        #     self.selected_stump = min(self.DETECTED_BOXES, key=lambda stump: stump[1])
+        # self.detect_and_crop(stump_img, class_name='stumps')
         cap = cv2.VideoCapture(self.input_video_path)
 
         self.total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -827,7 +828,7 @@ class LBWDetectionModel:
 
         # Pre-compute stump overlays (same for all frames)
         stump_img = cv2.imread(self.stump_img_path)
-        stump_annotated = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
+        stump_annotated = self.overlayed_stump_image #self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
         for crop_path, coords in self.CROPS:
             cropped_img = cv2.imread(crop_path)
             self.overlay_image(stump_annotated, cropped_img, coords)
@@ -1408,6 +1409,19 @@ class LBWDetectionModel:
         else:
             self.HITTING_RESULT = None
         
+    # def check_stumps(self):#, stump_img_path):
+    #     try:
+    #         # self.stump_img_path = stump_img_path
+    #         # FIXED: Reset DETECTED_BOXES before check
+    #         # self.DETECTED_BOXES = []
+    #         self.overlayed_stump_image = self.detect_and_draw_boxes_with_overlay(self.stump_img_path, stump_img=self.stump_img_path, class_name='stumps', draw=False)
+    #         print("Checked DETECTED_BOXES:", self.DETECTED_BOXES)
+    #         if len(self.DETECTED_BOXES) == 2:
+    #             return True
+    #         return False
+    #     except Exception as e:
+    #         return str(e)
+        
     def get_result(self, input_video_path, stump_img_path, output_dir, righty = True):
         try:
             self.input_video_path = input_video_path
@@ -1433,7 +1447,14 @@ class LBWDetectionModel:
             cap = cv2.VideoCapture(self.input_video_path)
             if not cap.isOpened():
                 raise ValueError("Error opening video file.")
-
+            
+            self._convert_inputs_to_720p()
+            self.overlayed_stump_image = self.detect_and_draw_boxes_with_overlay(cv2.imread(self.stump_img_path), stump_img=cv2.imread(self.stump_img_path), class_name='stumps', draw=False)
+            if self.DETECTED_BOXES: #self.check_stumps():
+                print("Stumps detected successfully:", self.DETECTED_BOXES)
+            else:
+                raise RuntimeError("Stump detection failed. Ensure the stump image is clear and properly framed.")
+            # exit()
             self.FPS = cap.get(cv2.CAP_PROP_FPS)
 
             fourcc = cv2.VideoWriter_fourcc(*'mp4v')
@@ -1556,7 +1577,7 @@ class LBWDetectionModel:
                 print("⚠️ No ball detections found — CSV not created.")
 
 
-            return self.input_video_path,self.stump_img_path,(
+            return self.input_video_path, self.stump_img_path, (
                 self.output_image_path,
                 self.output_video_path,
                 self.PITCH_FRAME,
@@ -1581,15 +1602,4 @@ class LBWDetectionModel:
 
             return f"Error in function '{func_name}' at line {line_number}: "
     
-    def check_stumps(self, stump_img_path):
-        try:
-            self.stump_img_path = stump_img_path
-            # FIXED: Reset DETECTED_BOXES before check
-            self.DETECTED_BOXES = []
-            self.detect_and_draw_boxes_with_overlay(stump_img_path, stump_img=stump_img_path, class_name='stumps', draw=False)
-            # print("Checked DETECTED_BOXES:", self.DETECTED_BOXES)
-            if len(self.DETECTED_BOXES) == 2:
-                return True
-            return False
-        except Exception as e:
-            return str(e)
+
