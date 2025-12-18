@@ -344,11 +344,12 @@ class LBWDetectionModel:
         self.output_video_path = 'output_video.mp4'
         self.oops_message_img = 'oops_message.jpeg'
         self.output_dir = None
+        self.percentageDetections = 0.0
         # Create random file name for output image
         name = "output_image" + str(np.random.randint(0, 1000)) + ".jpg"
         self.output_image_path = name
         self.overlayed_stump_image = None
-        
+        self.MODEL = 'yolo'
         self.COORDINATES = {}  # format {'x1': 0, 'y1': 0, 'x2': 0, 'y2': 0}
         self.DETECTED_BOXES = []
         self.CROPS = []
@@ -394,12 +395,12 @@ class LBWDetectionModel:
         self.impact_pos = None
 
 
-        ####################################################################
-        ####### Model Used      ############################################
-        from dotenv import load_dotenv
-        load_dotenv()
-        MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
-        print("👉 LBWDetection MODEL_VERSION =", MODEL_VERSION)
+        # ####################################################################
+        # ####### Model Used      ############################################
+        # from dotenv import load_dotenv
+        # load_dotenv()
+        # MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
+        # print("👉 LBWDetection MODEL_VERSION =", MODEL_VERSION)
         
 
     def detect_and_crop(self, image, class_name='stumps'):
@@ -653,73 +654,6 @@ class LBWDetectionModel:
 
         return frame
 
-    def _convert_inputs_to_720p(self):
-        os.makedirs(self.output_dir, exist_ok=True)
-
-        TARGET_W, TARGET_H = 1280, 720
-
-        # -------------------------
-        # Helper: resize with padding
-        # -------------------------
-        def resize_with_padding(img, target_w, target_h):
-            h, w = img.shape[:2]
-            scale = min(target_w / w, target_h / h)
-
-            new_w, new_h = int(w * scale), int(h * scale)
-            resized = cv2.resize(img, (new_w, new_h))
-
-            canvas = np.zeros((target_h, target_w, 3), dtype=np.uint8)
-            x_offset = (target_w - new_w) // 2
-            y_offset = (target_h - new_h) // 2
-
-            canvas[y_offset:y_offset + new_h, x_offset:x_offset + new_w] = resized
-            return canvas
-
-        # =========================
-        # 1. Convert VIDEO
-        # =========================
-        video_out_path = os.path.join(self.output_dir, "input_1280x720.mp4")
-
-        cap = cv2.VideoCapture(self.input_video_path)
-        if not cap.isOpened():
-            raise RuntimeError(f"Cannot open video: {self.input_video_path}")
-
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-
-        writer = cv2.VideoWriter(
-            video_out_path, fourcc, fps, (TARGET_W, TARGET_H)
-        )
-
-        while True:
-            ret, frame = cap.read()
-            if not ret:
-                break
-
-            frame_720p = resize_with_padding(frame, TARGET_W, TARGET_H)
-            writer.write(frame_720p)
-
-        cap.release()
-        writer.release()
-
-        self.input_video_path = video_out_path
-
-        # =========================
-        # 2. Convert STUMP IMAGE
-        # =========================
-        img = cv2.imread(self.stump_img_path)
-        if img is None:
-            raise RuntimeError(f"Cannot read image: {self.stump_img_path}")
-
-        img_720p = resize_with_padding(img, TARGET_W, TARGET_H)
-        image_out_path = os.path.join(self.output_dir, "stump_1280x720.jpg")
-
-        cv2.imwrite(image_out_path, img_720p)
-        self.stump_img_path = image_out_path
-
-        print("✔ Conversion completed")
-        print("Video:", self.input_video_path)
-        print("Image:", self.stump_img_path)
 
     def _collect_data_from_video(self, draw_bboxes=False):
         """
@@ -744,18 +678,23 @@ class LBWDetectionModel:
         cap.release()
 
 
-        if MODEL_VERSION == "v2":
+        if self.MODEL == "v2":
             print("🔁 Using TrackNet v2 pipeline")
             collect_data_tracknet_v2(self, draw_bboxes)
-        elif MODEL_VERSION == "v3":
+        elif self.MODEL == "v3":
             print("🔁 Using TrackNet v3 (CSV) pipeline")
             collect_data_tracknet_v3(self, draw_bboxes)
-        elif MODEL_VERSION == "v4":
+        elif self.MODEL == "v4":
             print("🔁 Using Run TrackNet v4 pipeline")
             collect_data_tracknet_v4(self, draw_bboxes)
-        elif MODEL_VERSION == "yolo":
+        elif self.MODEL == "yolo":
             print("🔁 Using YOLO  pipeline")
             collect_data_yolo(self, draw_bboxes)
+
+        # print(self.total_frames, self.ball_detections_df)
+        print(self.ball_detections_df)
+        self.percentageDetections = len(self.ball_detections_df) / self.total_frames * 100.0
+        print(f"✅ Detection Summary: {len(self.ball_detections_df)} / {self.total_frames} frames ({self.percentageDetections:.2f}%)")
         return
 
     
@@ -1422,8 +1361,9 @@ class LBWDetectionModel:
     #     except Exception as e:
     #         return str(e)
         
-    def get_result(self, input_video_path, stump_img_path, output_dir, righty = True):
+    def get_result(self, input_video_path, stump_img_path, output_dir, righty = True, model = 'yolo'):
         try:
+            self.MODEL = model
             self.input_video_path = input_video_path
             print("Input video path:", self.input_video_path)
             self.stump_img_path = stump_img_path
@@ -1448,7 +1388,7 @@ class LBWDetectionModel:
             if not cap.isOpened():
                 raise ValueError("Error opening video file.")
             
-            self._convert_inputs_to_720p()
+            # self._convert_inputs_to_720p()
             self.overlayed_stump_image = self.detect_and_draw_boxes_with_overlay(cv2.imread(self.stump_img_path), stump_img=cv2.imread(self.stump_img_path), class_name='stumps', draw=False)
             if self.DETECTED_BOXES: #self.check_stumps():
                 print("Stumps detected successfully:", self.DETECTED_BOXES)
@@ -1461,6 +1401,7 @@ class LBWDetectionModel:
             # output_path_resized = "resized_video.mp4"
             filename = os.path.basename(self.input_video_path)
             output_path_resized = "resized_" + filename
+            output_path_resized = os.path.join(self.output_dir, output_path_resized)    
             out = cv2.VideoWriter(output_path_resized, fourcc, self.FPS, (width, height))
 
             while True:
@@ -1577,7 +1518,7 @@ class LBWDetectionModel:
                 print("⚠️ No ball detections found — CSV not created.")
 
 
-            return self.input_video_path, self.stump_img_path, (
+            return self.input_video_path, self.stump_img_path, self.percentageDetections, (
                 self.output_image_path,
                 self.output_video_path,
                 self.PITCH_FRAME,
