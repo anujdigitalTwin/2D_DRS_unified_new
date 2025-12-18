@@ -47,7 +47,6 @@ def get_model(model_name, num_frame, input_type):
     if model_name == 'TrackNetV2':
         from utils.track_net_v2.model import TrackNetV2 as TrackNet
 
-
     if model_name in ['TrackNetV2']:
         model = TrackNet(in_dim=num_frame*3, out_dim=num_frame)
     
