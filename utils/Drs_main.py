@@ -23,17 +23,18 @@ def safe_write(out, frame):
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 
-load_dotenv()
-MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
+# load_dotenv()
+# MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
 
-OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
+# OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
+
+# from datetime import datetime
+# timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
+# folder_name = f"{MODEL_VERSION}_{timestamp}"
+# output_dir = os.path.join(OUTPUT_DIR, folder_name)
+# os.makedirs(output_dir, exist_ok=True)
 IMAGES_DIR = os.path.join(ROOT_DIR, "images")
-from datetime import datetime
-timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
-folder_name = f"{MODEL_VERSION}_{timestamp}"
-output_dir = os.path.join(OUTPUT_DIR, folder_name)
-os.makedirs(output_dir, exist_ok=True)
-ASSETS_DIR = IMAGES_DIR
+ASSETS_DIR = os.path.join(ROOT_DIR, "images")
 SPONSOR_LOGO = os.path.join(ASSETS_DIR, "sponsor.png")
 
 LINE_COLOR_0 = (85, 45, 255)
@@ -219,7 +220,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
 # -----------------------------
 # PART 2: DRS LOGIC (MoviePy)
 # -----------------------------
-def process_drs_decision(result, input_video_path, og_video_path, decision, review):
+def process_drs_decision(result, input_video_path, og_video_path, decision, review, output_dir):
     (
         output_image_path,
         output_video_path,
@@ -427,7 +428,6 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, revi
     filename = os.path.basename(og_video_path)
     final_name = f"final_{filename}"
     
-
 
     # Full output video path
     output_path = os.path.join(output_dir, final_name)

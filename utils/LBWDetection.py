@@ -952,15 +952,15 @@ class LBWDetectionModel:
         
         if num_original < 2:
             return (False, "Too few detections for smoothing")
-        # Integrate outlier removal here
-        original_df, outliers_removed = remove_outliers_hybrid(original_df)
-        num_outliers = outliers_removed.sum()
-        print(f"Removed {num_outliers} outliers using hybrid method")
-        num_original -= num_outliers  # Update count after removal
-        min_frame = int(original_df['frame'].min())
-        max_frame = int(original_df['frame'].max())
-        span_frames = max_frame - min_frame + 1
-        print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points after outlier removal)")
+        # # Integrate outlier removal here
+        # original_df, outliers_removed = remove_outliers_hybrid(original_df)
+        # num_outliers = outliers_removed.sum()
+        # print(f"Removed {num_outliers} outliers using hybrid method")
+        # num_original -= num_outliers  # Update count after removal
+        # min_frame = int(original_df['frame'].min())
+        # max_frame = int(original_df['frame'].max())
+        # span_frames = max_frame - min_frame + 1
+        # print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points after outlier removal)")
 
         min_frame = int(original_df['frame'].min())
         max_frame = int(original_df['frame'].max())

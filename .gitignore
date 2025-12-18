@@ -14,3 +14,4 @@ intermediate_output_*.mp4
 AI_models/
 venv/
 .venv/
+fake_main.py
