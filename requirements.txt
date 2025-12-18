@@ -15,3 +15,5 @@ requests
 parse
 tensorflow
 statsmodels
+keras
+onnxruntime

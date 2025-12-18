@@ -42,18 +42,50 @@ def collect_data_yolo(self, draw_bboxes=False):
         for result in results:
             boxes = result.boxes
             masks = result.masks
-            confidences = result.boxes.conf
-            frame = self._draw_ball_bbox_and_conf(frame, boxes, masks, confidences, draw_bboxes=draw_bboxes)
+
+            # Skip if no boxes detected
+            if boxes is None or len(boxes) == 0:
+                continue
+
+            # Confidence tensor (shape: [N])
+            confidences = boxes.conf
+
+            # Index of highest confidence detection
+            best_idx = int(confidences.argmax())
+
+            # Extract best box
+            best_box = boxes[best_idx]
+            best_conf = float(confidences[best_idx])
+
+            # Draw only the best detection
+            frame = self._draw_ball_bbox_and_conf(
+                frame,
+                best_box,
+                masks[best_idx] if masks is not None else None,
+                best_conf,
+                draw_bboxes=draw_bboxes
+            )
+
+            # Bounding box coordinates
+            x1, y1, x2, y2 = map(int, best_box.xyxy[0])
+            center_x = (x1 + x2) // 2
+            center_y = (y1 + y2) // 2
+
+            current_positions.append((center_x, center_y))
+            # boxes = result.boxes
+            # masks = result.masks
+            # confidences = result.boxes.conf
+            # frame = self._draw_ball_bbox_and_conf(frame, boxes, masks, confidences, draw_bboxes=draw_bboxes)
             
-            for i, box in enumerate(boxes):
-                x1, y1, x2, y2 = map(int, box.xyxy[0])
-                center_x = (x1 + x2) // 2
-                center_y = (y1 + y2) // 2
-                current_positions.append((center_x, center_y))
+            # for i, box in enumerate(boxes):
+            #     x1, y1, x2, y2 = map(int, box.xyxy[0])
+            #     center_x = (x1 + x2) // 2
+            #     center_y = (y1 + y2) // 2
+            #     current_positions.append((center_x, center_y))
 
                 # Collect to DF
-                new_row = pd.DataFrame({'frame': [frame_number + 1], 'cx': [center_x], 'cy': [center_y], 'method': ['YOLO']})
-                self.ball_detections_df = pd.concat([self.ball_detections_df, new_row], ignore_index=True)
+            new_row = pd.DataFrame({'frame': [frame_number], 'cx': [center_x], 'cy': [center_y], 'method': ['YOLO']})
+            self.ball_detections_df = pd.concat([self.ball_detections_df, new_row], ignore_index=False)
 
         self.positions_per_frame[frame_number] = current_positions if current_positions else None
 

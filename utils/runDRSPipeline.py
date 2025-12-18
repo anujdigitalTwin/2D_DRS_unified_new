@@ -13,25 +13,16 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 # with open(log_file, "w") as f, redirect_stdout(f), redirect_stderr(f):
 
-
-def run_drs_pipeline(
+def drs_pipeline(
     input_video_path: str,
     stump_img_path: str,
     batsman_side: bool = True,
     umpiresCall: int = 0,
-    reviewer: int = 0
+    reviewer: int = 0,
+    output_dir: str = "./output",
+    model_version: str = "yolo"
 ):
-
-    if not os.path.isfile(input_video_path):
-        raise FileNotFoundError(f"Input video file not found: {input_video_path}")
-    if not os.path.isfile(stump_img_path):
-        raise FileNotFoundError(f"Stump image file not found: {stump_img_path}")
-
-    load_dotenv()
-
-    MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
-    print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
-
+    
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     ROOT_DIR = os.path.dirname(BASE_DIR)
 
@@ -42,7 +33,7 @@ def run_drs_pipeline(
     # ✅ NOW create run-specific folder
     
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    folder_name = f"{timestamp}_{MODEL_VERSION}"
+    folder_name = f"{timestamp}_{model_version}"
 
     output_dir = os.path.join(OUTPUT_DIR, folder_name)
     os.makedirs(output_dir, exist_ok=True)
@@ -58,19 +49,6 @@ def run_drs_pipeline(
     )
 
     with open(log_file, "w", encoding="utf-8") as f, redirect_stdout(f), redirect_stderr(f):
-
-    # print("📏 Checking stump image resolution...")
-    # cap = cv2.VideoCapture(input_video_path)
-    # vw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    # vh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    # cap.release()
-
-    # stump = cv2.imread(stump_img_path)
-    # if stump.shape[:2] != (vh, vw):
-    #     stump = cv2.resize(stump, (vw, vh))
-    #     stump_img_path = os.path.join(OUTPUT_DIR, "stump_resized.jpg")
-    #     cv2.imwrite(stump_img_path, stump)
-
         print("⚡ Running LBW Detection...")
 
         lbw_model = LBWDetectionModel()
@@ -81,11 +59,12 @@ def run_drs_pipeline(
         # else:
         #     lbw_model.use_tracknet_csv = False
 
-        new_video,new_stump_image,result = lbw_model.get_result(
+        new_video,new_stump_image,percentDetection,result = lbw_model.get_result(
             input_video_path=input_video_path,
             stump_img_path=stump_img_path,
             righty=batsman_side,
-            output_dir=output_dir 
+            output_dir=output_dir,
+            model = model_version
         )
         input_video_path=new_video
         stump_img_path=new_stump_image
@@ -116,4 +95,44 @@ def run_drs_pipeline(
         )
 
         print(f"🏁 FINAL VIDEO: {final_video}")
-    return final_video
+    return final_video,percentDetection
+
+def run_drs_pipeline(
+    input_video_path: str,
+    stump_img_path: str,
+    batsman_side: bool = True,
+    umpiresCall: int = 0,
+    reviewer: int = 0
+):
+
+    if not os.path.isfile(input_video_path):
+        raise FileNotFoundError(f"Input video file not found: {input_video_path}")
+    if not os.path.isfile(stump_img_path):
+        raise FileNotFoundError(f"Stump image file not found: {stump_img_path}")
+
+    load_dotenv()
+    MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
+    print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
+
+    if MODEL_VERSION == 'all':
+        # Run all models
+        model_versions = ['yolo', 'v2', 'v3']
+    else:
+        model_versions = [MODEL_VERSION]
+    p = -float('inf')
+    for model_version in model_versions:
+        print(f"🚀 Running DRS Pipeline with model: {model_version}")
+        final_video,percentDetection = drs_pipeline(
+            input_video_path=input_video_path,
+            stump_img_path=stump_img_path,
+            batsman_side=batsman_side,
+            umpiresCall=umpiresCall,
+            reviewer=reviewer,
+            model_version=model_version
+        )
+        print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
+        if percentDetection>p:
+            best_video=final_video
+            p=percentDetection
+
+    return best_video
