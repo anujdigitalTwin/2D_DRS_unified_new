@@ -81,6 +81,8 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
         _, PITCHING_RESULT, IMPACT_RESULT, _,
         DETECTED_BOXES, FINAL_TRAJECTORY_POINTS
     ) = result
+    
+    NO_TRAJECTORY = (PITCHING_RESULT == 2 and IMPACT_RESULT == 1)
 
     cap = cv2.VideoCapture(video_path)
     fps = int(cap.get(cv2.CAP_PROP_FPS))
@@ -159,41 +161,53 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
         safe_write(out, BASE_FRAME)
 
     # Draw trajectory
+    # ----------------------------
+# Draw trajectory (DRS RULE APPLIED)
+# ----------------------------
     canvas = BASE_FRAME.copy()
     LINE_THICKNESS = max(6, width // 80)
-    TRAJECTORY_DRAW_TIME = 0.6  # seconds
-    draw_frames = max(1, int(fps * TRAJECTORY_DRAW_TIME))
-    segments_per_frame = math.ceil(len(trajectory) / draw_frames)
 
-    i = 1
-    while i < len(trajectory):
-        for _ in range(segments_per_frame):
-            if i >= len(trajectory):
-                break
+    if NO_TRAJECTORY:
+        print("🚫 Pitching outside leg AND impact outside — NO TRAJECTORY DRAWN")
 
-            _, x1, y1, _ = trajectory[i - 1]
-            _, x2, y2, flag = trajectory[i]
+        # Hold freeze frame only
+        for _ in range(HOLD_DURATION):
+            out.write(canvas)
 
-            t = i / (len(trajectory) - 1)
-            color = lerp_color(
-                (200, 220, 255),
-                LINE_COLOR_0 if flag == 0 else LINE_COLOR_1,
-                t
-            )
-            thickness = int(LINE_THICKNESS * (1.6 - 0.9 * t))
+    else:
+        TRAJECTORY_DRAW_TIME = 0.6  # seconds
+        draw_frames = max(1, int(fps * TRAJECTORY_DRAW_TIME))
+        segments_per_frame = math.ceil(len(trajectory) / draw_frames)
 
-            cv2.line(canvas, (x1, y1), (x2, y2),
-                     color, thickness, cv2.LINE_AA)
-            i += 1
+        i = 1
+        while i < len(trajectory):
+            for _ in range(segments_per_frame):
+                if i >= len(trajectory):
+                    break
 
-        frame_out = canvas.copy()
-        put_ball(frame_out, x2, y2)
-        put_ball(frame_out, px, py)
-        put_ball(frame_out, ix, iy)
-        out.write(frame_out)
+                _, x1, y1, _ = trajectory[i - 1]
+                _, x2, y2, flag = trajectory[i]
 
-    for _ in range(HOLD_DURATION):
-        out.write(canvas)
+                t = i / (len(trajectory) - 1)
+                color = lerp_color(
+                    (200, 220, 255),
+                    LINE_COLOR_0 if flag == 0 else LINE_COLOR_1,
+                    t
+                )
+                thickness = int(LINE_THICKNESS * (1.6 - 0.9 * t))
+
+                cv2.line(canvas, (x1, y1), (x2, y2),
+                        color, thickness, cv2.LINE_AA)
+                i += 1
+
+            frame_out = canvas.copy()
+            put_ball(frame_out, x2, y2)
+            put_ball(frame_out, px, py)
+            put_ball(frame_out, ix, iy)
+            out.write(frame_out)
+
+        for _ in range(HOLD_DURATION):
+            out.write(canvas)
 
     cap.release()
     out.release()
@@ -220,6 +234,8 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, revi
         DETECTED_BOXES,
         FINAL_TRAJECTORY_POINTS
     ) = result
+
+
     # print(result)
     # Build JSON structure
     data = {
