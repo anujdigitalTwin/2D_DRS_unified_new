@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from utils.LBWDetection import LBWDetectionModel
 from utils.Drs_main import generate_trajectory_video_to_memory, process_drs_decision
 from datetime import datetime
-
+from utils.convert_to_720 import _convert_inputs_to_720p
 from contextlib import redirect_stdout, redirect_stderr
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -21,6 +21,11 @@ def run_drs_pipeline(
     umpiresCall: int = 0,
     reviewer: int = 0
 ):
+
+    if not os.path.isfile(input_video_path):
+        raise FileNotFoundError(f"Input video file not found: {input_video_path}")
+    if not os.path.isfile(stump_img_path):
+        raise FileNotFoundError(f"Stump image file not found: {stump_img_path}")
 
     load_dotenv()
 
@@ -46,7 +51,13 @@ def run_drs_pipeline(
     log_file = os.path.join(output_dir, "output.log")
     print("📝 Logging to:", log_file)
 
-    # with open(log_file, "w", encoding="utf-8") as f, redirect_stdout(f), redirect_stderr(f):
+    input_video_path, stump_img_path = _convert_inputs_to_720p(
+        input_video_path=input_video_path,
+        stump_img_path=stump_img_path,
+        output_dir=output_dir
+    )
+
+    with open(log_file, "w", encoding="utf-8") as f, redirect_stdout(f), redirect_stderr(f):
 
     # print("📏 Checking stump image resolution...")
     # cap = cv2.VideoCapture(input_video_path)
@@ -60,49 +71,49 @@ def run_drs_pipeline(
     #     stump_img_path = os.path.join(OUTPUT_DIR, "stump_resized.jpg")
     #     cv2.imwrite(stump_img_path, stump)
 
-    print("⚡ Running LBW Detection...")
+        print("⚡ Running LBW Detection...")
 
-    lbw_model = LBWDetectionModel()
+        lbw_model = LBWDetectionModel()
 
-    # if MODEL_VERSION == "v3":
-    #     lbw_model.use_tracknet_csv = True
-    #     lbw_model.tracknet_csv_path = tracknet_csv_path
-    # else:
-    #     lbw_model.use_tracknet_csv = False
+        # if MODEL_VERSION == "v3":
+        #     lbw_model.use_tracknet_csv = True
+        #     lbw_model.tracknet_csv_path = tracknet_csv_path
+        # else:
+        #     lbw_model.use_tracknet_csv = False
 
-    new_video,new_stump_image,result = lbw_model.get_result(
-        input_video_path=input_video_path,
-        stump_img_path=stump_img_path,
-        righty=batsman_side,
-        output_dir=output_dir 
-    )
-    input_video_path=new_video
-    stump_img_path=new_stump_image
+        new_video,new_stump_image,result = lbw_model.get_result(
+            input_video_path=input_video_path,
+            stump_img_path=stump_img_path,
+            righty=batsman_side,
+            output_dir=output_dir 
+        )
+        input_video_path=new_video
+        stump_img_path=new_stump_image
 
-    print("✅ LBW Detection Completed")
+        print("✅ LBW Detection Completed")
 
-    # -----------------------------
-    # STEP 3: TRAJECTORY GENERATION
-    # -----------------------------
-    print("🎥 Generating Trajectory Video...")
-    temp_video_path, og_video_path = generate_trajectory_video_to_memory(
-        input_video_path,
-        stump_img_path,
-        result,
-        decision=umpiresCall,
-        review=reviewer
-    )
+        # -----------------------------
+        # STEP 3: TRAJECTORY GENERATION
+        # -----------------------------
+        print("🎥 Generating Trajectory Video...")
+        temp_video_path, og_video_path = generate_trajectory_video_to_memory(
+            input_video_path,
+            stump_img_path,
+            result,
+            decision=umpiresCall,
+            review=reviewer
+        )
 
-    # -----------------------------
-    # STEP 4: FINAL DRS RENDER
-    # -----------------------------
-    print("🎬 Rendering Final DRS Video...")
-    final_video = process_drs_decision(
-        result, temp_video_path, og_video_path,
-        decision=umpiresCall,
-        review=reviewer,
-        output_dir=output_dir
-    )
+        # -----------------------------
+        # STEP 4: FINAL DRS RENDER
+        # -----------------------------
+        print("🎬 Rendering Final DRS Video...")
+        final_video = process_drs_decision(
+            result, temp_video_path, og_video_path,
+            decision=umpiresCall,
+            review=reviewer,
+            output_dir=output_dir
+        )
 
-    print(f"🏁 FINAL VIDEO: {final_video}")
+        print(f"🏁 FINAL VIDEO: {final_video}")
     return final_video

@@ -653,73 +653,73 @@ class LBWDetectionModel:
 
         return frame
 
-    def _convert_inputs_to_720p(self):
-        os.makedirs(self.output_dir, exist_ok=True)
+    # def _convert_inputs_to_720p(self):
+    #     os.makedirs(self.output_dir, exist_ok=True)
 
-        TARGET_W, TARGET_H = 1280, 720
+    #     TARGET_W, TARGET_H = 1280, 720
 
-        # -------------------------
-        # Helper: resize with padding
-        # -------------------------
-        def resize_with_padding(img, target_w, target_h):
-            h, w = img.shape[:2]
-            scale = min(target_w / w, target_h / h)
+    #     # -------------------------
+    #     # Helper: resize with padding
+    #     # -------------------------
+    #     def resize_with_padding(img, target_w, target_h):
+    #         h, w = img.shape[:2]
+    #         scale = min(target_w / w, target_h / h)
 
-            new_w, new_h = int(w * scale), int(h * scale)
-            resized = cv2.resize(img, (new_w, new_h))
+    #         new_w, new_h = int(w * scale), int(h * scale)
+    #         resized = cv2.resize(img, (new_w, new_h))
 
-            canvas = np.zeros((target_h, target_w, 3), dtype=np.uint8)
-            x_offset = (target_w - new_w) // 2
-            y_offset = (target_h - new_h) // 2
+    #         canvas = np.zeros((target_h, target_w, 3), dtype=np.uint8)
+    #         x_offset = (target_w - new_w) // 2
+    #         y_offset = (target_h - new_h) // 2
 
-            canvas[y_offset:y_offset + new_h, x_offset:x_offset + new_w] = resized
-            return canvas
+    #         canvas[y_offset:y_offset + new_h, x_offset:x_offset + new_w] = resized
+    #         return canvas
 
-        # =========================
-        # 1. Convert VIDEO
-        # =========================
-        video_out_path = os.path.join(self.output_dir, "input_1280x720.mp4")
+    #     # =========================
+    #     # 1. Convert VIDEO
+    #     # =========================
+    #     video_out_path = os.path.join(self.output_dir, "input_1280x720.mp4")
 
-        cap = cv2.VideoCapture(self.input_video_path)
-        if not cap.isOpened():
-            raise RuntimeError(f"Cannot open video: {self.input_video_path}")
+    #     cap = cv2.VideoCapture(self.input_video_path)
+    #     if not cap.isOpened():
+    #         raise RuntimeError(f"Cannot open video: {self.input_video_path}")
 
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    #     fps = cap.get(cv2.CAP_PROP_FPS)
+    #     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
 
-        writer = cv2.VideoWriter(
-            video_out_path, fourcc, fps, (TARGET_W, TARGET_H)
-        )
+    #     writer = cv2.VideoWriter(
+    #         video_out_path, fourcc, fps, (TARGET_W, TARGET_H)
+    #     )
 
-        while True:
-            ret, frame = cap.read()
-            if not ret:
-                break
+    #     while True:
+    #         ret, frame = cap.read()
+    #         if not ret:
+    #             break
 
-            frame_720p = resize_with_padding(frame, TARGET_W, TARGET_H)
-            writer.write(frame_720p)
+    #         frame_720p = resize_with_padding(frame, TARGET_W, TARGET_H)
+    #         writer.write(frame_720p)
 
-        cap.release()
-        writer.release()
+    #     cap.release()
+    #     writer.release()
 
-        self.input_video_path = video_out_path
+    #     self.input_video_path = video_out_path
 
-        # =========================
-        # 2. Convert STUMP IMAGE
-        # =========================
-        img = cv2.imread(self.stump_img_path)
-        if img is None:
-            raise RuntimeError(f"Cannot read image: {self.stump_img_path}")
+    #     # =========================
+    #     # 2. Convert STUMP IMAGE
+    #     # =========================
+    #     img = cv2.imread(self.stump_img_path)
+    #     if img is None:
+    #         raise RuntimeError(f"Cannot read image: {self.stump_img_path}")
 
-        img_720p = resize_with_padding(img, TARGET_W, TARGET_H)
-        image_out_path = os.path.join(self.output_dir, "stump_1280x720.jpg")
+    #     img_720p = resize_with_padding(img, TARGET_W, TARGET_H)
+    #     image_out_path = os.path.join(self.output_dir, "stump_1280x720.jpg")
 
-        cv2.imwrite(image_out_path, img_720p)
-        self.stump_img_path = image_out_path
+    #     cv2.imwrite(image_out_path, img_720p)
+    #     self.stump_img_path = image_out_path
 
-        print("✔ Conversion completed")
-        print("Video:", self.input_video_path)
-        print("Image:", self.stump_img_path)
+    #     print("✔ Conversion completed")
+    #     print("Video:", self.input_video_path)
+    #     print("Image:", self.stump_img_path)
 
     def _collect_data_from_video(self, draw_bboxes=False):
         """
@@ -1448,7 +1448,7 @@ class LBWDetectionModel:
             if not cap.isOpened():
                 raise ValueError("Error opening video file.")
             
-            self._convert_inputs_to_720p()
+            # self._convert_inputs_to_720p()
             self.overlayed_stump_image = self.detect_and_draw_boxes_with_overlay(cv2.imread(self.stump_img_path), stump_img=cv2.imread(self.stump_img_path), class_name='stumps', draw=False)
             if self.DETECTED_BOXES: #self.check_stumps():
                 print("Stumps detected successfully:", self.DETECTED_BOXES)
