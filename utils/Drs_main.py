@@ -70,6 +70,58 @@ def densify_trajectory(points, factor=4):
 
 def lerp_color(c1, c2, t):
     return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
+#Stump overlay application
+def apply_inline_stump_plane(overlay_img, detected_boxes):
+    # Expect exactly 2 stump boxes
+    box_a, box_b = detected_boxes
+    x1a, y1a, x2a, y2a = box_a
+    x1b, y1b, x2b, y2b = box_b
+
+    # Ensure near (a) and far (b) ordering using Y
+    avg_y_a = (y1a + y2a) / 2.0
+    avg_y_b = (y1b + y2b) / 2.0
+    if avg_y_a > avg_y_b:
+        x1a, y1a, x2a, y2a, x1b, y1b, x2b, y2b = x1b, y1b, x2b, y2b, x1a, y1a, x2a, y2a
+
+    pts = np.array([
+        [x2b, y2b],
+        [x2a, y2a],
+        [x1a, y2a],
+        [x1b, y2b]
+    ], np.int32).reshape((-1, 1, 2))
+
+    h, w = overlay_img.shape[:2]
+    mask = np.zeros((h, w), dtype=np.uint8)
+    cv2.fillPoly(mask, [pts], 255)
+
+    y_idx, x_idx = np.where(mask == 255)
+    if len(y_idx) == 0:
+        return overlay_img
+
+    positions = np.column_stack((x_idx, y_idx)).astype(np.float32)
+
+    near_mid = np.array([(x1a + x2a) / 2.0, y2a], dtype=np.float32)
+    far_mid  = np.array([(x1b + x2b) / 2.0, y2b], dtype=np.float32)
+
+    V = far_mid - near_mid
+    length = np.linalg.norm(V)
+    if length == 0:
+        return overlay_img
+
+    V_unit = V / length
+    dists = np.dot(positions - near_mid, V_unit)
+    normalized = np.clip(dists / length, 0, 1)
+
+    varying_opacity = np.clip(1.0 - (normalized / 0.25), 0, 1)
+    blend_factors = 0.75 * varying_opacity
+
+    base_pixels = overlay_img[y_idx, x_idx].astype(np.float32)
+    yellow = np.array([0, 255, 255], dtype=np.float32)
+
+    blended = base_pixels * (1 - blend_factors[:, None]) + yellow * blend_factors[:, None]
+    overlay_img[y_idx, x_idx] = np.clip(blended, 0, 255).astype(np.uint8)
+
+    return overlay_img
 
 # ----------------------------
 # PART 1: TRAJECTORY VIDEO
@@ -100,6 +152,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
     # Load stump overlay
     stump_overlay = cv2.imread(stump_img_path)
     stump_overlay = cv2.resize(stump_overlay, (width, height))
+    stump_overlay = apply_inline_stump_plane(stump_overlay, DETECTED_BOXES)
 
     # Load ball
     ball_img = cv2.imread(os.path.join(IMAGES_DIR, "ball.png"), cv2.IMREAD_UNCHANGED)
