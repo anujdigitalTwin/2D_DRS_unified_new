@@ -2,7 +2,7 @@ import os
 import cv2
 import pandas as pd
 from collections import deque
-from tensorflow.keras.models import load_model
+from keras.models import load_model
 from utils.track_net_v4.ReshapeMotionInput import ReshapeMotionInput
 from utils.track_net_v4.TransposeLayer import TransposeLayer
 from utils.track_net_v4.TrackNetV4 import MotionPromptLayer, FusionLayerTypeA, FusionLayerTypeB
@@ -37,7 +37,7 @@ def collect_data_tracknet_v4(self, draw_bboxes=False):
     # --------------------------------------------------
     print("🔵 Loading TrackNet V4 model...")
 
-    tracknet_model_path = os.path.join("AI_models", "model_1.keras")
+    tracknet_model_path = os.path.join("AI_models", "TrackNetV4.keras")
     if not os.path.exists(tracknet_model_path):
         raise FileNotFoundError(
             "❌ TrackNet V4 model file missing: " + tracknet_model_path
@@ -57,13 +57,13 @@ def collect_data_tracknet_v4(self, draw_bboxes=False):
     # --------------------------------------------------
 
     # ---- Detect stump once ----
-    stump_img = cv2.imread(self.stump_img_path)
-    _ = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
+    # stump_img = cv2.imread(self.stump_img_path)
+    # _ = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
 
-    if len(self.DETECTED_BOXES) == 2:
-        self.selected_stump = min(self.DETECTED_BOXES, key=lambda stump: stump[1])
+    # if len(self.DETECTED_BOXES) == 2:
+    #     self.selected_stump = min(self.DETECTED_BOXES, key=lambda stump: stump[1])
 
-    cropped_images, _ = self.detect_and_crop(stump_img, class_name='stumps')
+    # cropped_images, _ = self.detect_and_crop(stump_img, class_name='stumps')
 
     # ---- Scaling for TrackNet Output ----
     ret_tmp, tmp_frame = cap.read()
