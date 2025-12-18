@@ -41,19 +41,19 @@ ROOT_DIR = os.path.dirname(BASE_DIR)
 DATA_DIR = os.path.join(BASE_DIR, "data")
 load_dotenv()
 
-MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
-print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
+# MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
+# print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
 
-OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
-INPUT_DIR = os.path.join(ROOT_DIR, "input")
+# OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
+# INPUT_DIR = os.path.join(ROOT_DIR, "input")
 
 # ✅ NOW create run-specific folder
-from datetime import datetime
-timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
-folder_name = f"{MODEL_VERSION}_{timestamp}"
+# from datetime import datetime
+# timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
+# folder_name = f"{MODEL_VERSION}_{timestamp}"
 
-output_dir = os.path.join(OUTPUT_DIR, folder_name)
-os.makedirs(output_dir, exist_ok=True)
+# output_dir = os.path.join(OUTPUT_DIR, folder_name)
+# os.makedirs(output_dir, exist_ok=True)
 
 IMAGES_DIR = os.path.join(ROOT_DIR, "images")
 ASSETS_DIR = IMAGES_DIR
@@ -411,7 +411,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
 # -----------------------------
 # PART 2: DRS LOGIC (MoviePy)
 # -----------------------------
-def process_drs_decision(result, input_video_path, og_video_path, decision, review):
+def process_drs_decision(result, input_video_path, og_video_path, decision, review, output_dir):
     (
         output_image_path,
         output_video_path,

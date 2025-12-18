@@ -24,7 +24,7 @@ import torch
 torch.set_grad_enabled(False)
 
 # Import user's model definitions (modelfinal.py must be present)
-import modelfinal as models
+import utils.track_net_v3.modelfinal as models
 
 # Model input resolution (common for TrackNet repos)
 MODEL_W = 512
@@ -436,7 +436,7 @@ def main():
         scaled_pred['X'].append(x_orig)
         scaled_pred['Y'].append(y_orig)
         scaled_pred['Visibility'].append(v)
-
+    print(scaled_pred)
     # 7) Run InpaintNet (optional) on scaled coordinates (works in original pixel space)
     if inpaintnet is not None:
         print("Running InpaintNet to fill missing detections...")
@@ -450,12 +450,12 @@ def main():
 
     # Also auto-save to project root 'output/' so runDRSPipeline / LBWDetection finds it automatically
     # Project root computed relative to this script location:
-    this_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.dirname(this_dir)
-    proj_output_dir = os.path.join(project_root, "output")
-    os.makedirs(proj_output_dir, exist_ok=True)
-    auto_csv = os.path.join(proj_output_dir, f"{base_name}_ball.csv")
-    write_csv_for_lbw(scaled_pred, auto_csv)
+    # this_dir = os.path.dirname(os.path.abspath(__file__))
+    # project_root = os.path.dirname(this_dir)
+    # proj_output_dir = os.path.join(project_root, "output")
+    # os.makedirs(proj_output_dir, exist_ok=True)
+    # auto_csv = os.path.join(proj_output_dir, f"{base_name}_ball.csv")
+    # write_csv_for_lbw(scaled_pred, auto_csv)
 
     # 9) Optional visualization video (draw points onto ORIGINAL frames)
     if args.output_video:

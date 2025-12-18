@@ -16,7 +16,7 @@ from scipy.interpolate import CubicSpline  # FIXED: Added for section-wise splin
 import warnings
 from utils.track_net_v2.track_net_v2 import collect_data_tracknet_v2
 from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
-from utils.track_net_v3.tracknet_csv import load_tracknet_v3_csv
+# from utils.track_net_v3.tracknet_csv import load_tracknet_v3_csv
 from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
@@ -314,35 +314,36 @@ def remove_outliers_hybrid(df, xcol='cx', ycol='cy', frame_col='frame',
     return df, df['is_outlier']
 
 class LBWDetectionModel:
-    def __init__(self,
-                 input_video_path=None,
-                 stump_img_path=None,
-                 output_dir="output",
-                 yolo_model_path_stump =None,
-                 yolo_model_path = None,
-                 tracknet_model_path =None):
+    def __init__(self):
+                #  input_video_path=None,
+                #  stump_img_path=None,
+                #  output_dir="output",
+                #  yolo_model_path_stump =None,
+                #  yolo_model_path = None,
+                #  tracknet_model_path =None):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     
-        if yolo_model_path_stump is None:
-            yolo_model_path_stump = os.path.join("AI_models", "stump_detection.pt")
+        # if yolo_model_path_stump is None:
+        yolo_model_path_stump = os.path.join("AI_models", "stump_detection.pt")
 
-        if yolo_model_path is None:
-            yolo_model_path = os.path.join("AI_models", "ball_segmentation.pt")
+        # if yolo_model_path is None:
+        #     yolo_model_path = os.path.join("AI_models", "ball_segmentation.pt")
 
-        if tracknet_model_path is None:
-            tracknet_model_path = os.path.join("AI_models", "model_1.keras")
+        # if tracknet_model_path is None:
+        #     tracknet_model_path = os.path.join("AI_models", "model_1.keras")
 
         print("➡ Using Stump Model:", yolo_model_path_stump)
-        print("➡ Using TrackNet Model:", tracknet_model_path)
-        # Load models
-        self.ball_detection_model = YOLO(yolo_model_path).to(self.device)
-        print("Ball detection Model is:", self.ball_detection_model.info())
+        # print("➡ Using TrackNet Model:", tracknet_model_path)
+        # # Load models
+        # self.ball_detection_model = YOLO(yolo_model_path).to(self.device)
+        # print("Ball detection Model is:", self.ball_detection_model.info())
         self.stump_detection_model = YOLO(yolo_model_path_stump).to(self.device)
         print("Stump detection Model is:", self.stump_detection_model.info())
         self.stump_img_path = None
         self.input_video_path = None
         self.output_video_path = 'output_video.mp4'
         self.oops_message_img = 'oops_message.jpeg'
+        self.output_dir = None
         # Create random file name for output image
         name = "output_image" + str(np.random.randint(0, 1000)) + ".jpg"
         self.output_image_path = name
@@ -377,6 +378,7 @@ class LBWDetectionModel:
         self.FINAL_TRAJECTORY_POINTS = pd.DataFrame(columns=['frame', 'cx', 'cy', 'predicted'])
         self.positions_per_frame = []  # List of current_positions (list of (cx, cy)) per frame index (0 to total-1)
         self.frames = []  # List of original frames for rendering
+        self.total_frames = 0
         self.stump_annotated_template = None  # Pre-annotated stump frame template
         self.selected_stump = None  # Batting stump coords
         self.has_ball_below_stump = False  # Cumulative flag for BELOW_STUMP
@@ -425,46 +427,6 @@ class LBWDetectionModel:
         blended = cv2.addWeighted(roi, 1 - alpha, resized_fg, alpha, 0)
         background[y1:y2, x1:x2] = blended
 
-    # def detect_and_draw_boxes_with_overlay(self, image, stump_img, class_name='stumps', draw=False):
-    #     """
-    #     Detects stumps; if draw=True, annotates the image with boxes and lines.
-    #     Returns annotated image if draw=True, else original with no changes.
-    #     """
-    #     annotated_image = image.copy()
-        
-    #     if not self.DETECTED_BOXES:
-    #         results = self.stump_detection_model(stump_img)[0]
-    #         # Collect (confidence, box) only for the desired class
-    #         candidate_boxes = []
-    #         for i, box in enumerate(results.boxes.xyxy):
-    #             cls = int(results.boxes.cls[i])
-    #             class_label = results.names[cls]
-    #             conf = float(results.boxes.conf[i])
-
-    #             if class_label == class_name:
-    #                 x1, y1, x2, y2 = map(int, box)
-    #                 candidate_boxes.append((conf, (x1, y1, x2, y2)))
-
-    #         # Sort by confidence, highest first
-    #         candidate_boxes.sort(key=lambda x: x[0], reverse=True)
-
-    #         # Keep only top 2
-    #         top_boxes = [box for _, box in candidate_boxes[:2]]
-
-    #         # Save into DETECTED_BOXES
-    #         self.DETECTED_BOXES = top_boxes  # FIXED: Assign list, not extend to avoid accumulation
-
-    #     if draw and len(self.DETECTED_BOXES) == 2:
-    #         (x1a, y1a, x2a, y2a), (x1b, y1b, x2b, y2b) = self.DETECTED_BOXES
-    #         pts = np.array([[x2b, y2b], [x2a, y2a], [x1a, y2a], [x1b, y2b]], np.int32).reshape((-1, 1, 2))
-    #         self.IN_LINE = [[x2b, y2b], [x2a, y2a], [x1a, y2a], [x1b, y2b]]
-    #         overlay = np.zeros_like(annotated_image)
-    #         cv2.fillPoly(overlay, [pts], (0, 255, 255))
-    #         cv2.addWeighted(overlay, 0.35, annotated_image, 0.65, 0, annotated_image)
-    #         cv2.line(annotated_image, (x1a, y2a), (x1b, y2b), (128,128, 128), 1)
-    #         cv2.line(annotated_image, (x2a, y2a), (x2b, y2b), (128, 128, 128), 1)
-        
-    #     return annotated_image
 
     def detect_and_draw_boxes_with_overlay(self, image, stump_img, class_name='stumps', draw=False):
         """
@@ -602,36 +564,6 @@ class LBWDetectionModel:
 
         return frame
 
-    # def _draw_trajectory_lines(self, frame, positions, color=(0, 0, 255), thickness=7, opacity=0.6):
-    #     """
-    #     Draws connecting lines between consecutive positions in the trajectory.
-    #     """
-    #     last_known = None
-    #     for i in range(1, len(positions)):
-    #         curr_positions = positions[i]
-    #         prev_positions = positions[i - 1]
-                
-    #         if prev_positions:
-    #             last_known = prev_positions[0]
-    #             if curr_positions:
-    #                 prev_x, prev_y = last_known
-    #                 curr_x, curr_y = curr_positions[0]
-                    
-    #                 overlay = frame.copy()
-    #                 cv2.line(overlay, (prev_x, prev_y), (curr_x, curr_y), color, thickness)
-    #                 frame = cv2.addWeighted(overlay, opacity, frame, 1 - opacity, 0)
-    #             # else:
-
-    #     return frame
-
-    # def _draw_connection_line(self, frame, start_pos, end_pos, color=(0, 0, 255), thickness=7):
-    #     """
-    #     Draws a single connecting line between two positions (now red for consistency).
-    #     """
-    #     if start_pos and end_pos:
-    #         cv2.line(frame, start_pos, end_pos, color, thickness)
-    #     return frame
-
     def _draw_trajectory_lines(self, frame, positions_slice, color=(0, 0, 255)):
         """
         Draws lines connecting consecutive positions in slice (skips None).
@@ -660,37 +592,6 @@ class LBWDetectionModel:
             frame = cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0)
         return frame
 
-    # def _draw_blue_extension(self, frame, impact_pos, y_limit, color=(255, 0, 0), thickness=7):
-    #     """
-    #     Draws the blue predicted extension from impact position to hitting point at y_limit.
-    #     Computes slope assuming linear extension (if needed; for single point, could use vertical or prior slope).
-    #     Since post_detected has multiple points, use slope from first post to impact for extension.
-    #     """
-    #     if impact_pos and y_limit is not None:
-    #         # To compute slope, need at least two points; use last two post_detected if available
-    #         impact_x, impact_y = impact_pos
-    #         if len(self.post_detected_positions) >= 2:
-    #             first_post_x, first_post_y = self.post_detected_positions[0][0]
-    #             # print("Here")
-    #             # impact_x, impact_y = impact_pos
-    #             # print(impact_x,impact_y)
-    #             if impact_y != first_post_y:
-    #                 slope = (impact_x - first_post_x) / (impact_y - first_post_y)
-    #             else:
-    #                 slope = 0  # Horizontal
-    #         else:
-    #             # Fallback: vertical extension from impact
-    #             slope = 0
-
-    #         # Extend from impact y to y_limit (assuming y_limit < impact_y for stumps)
-    #         delta_y = y_limit - impact_y
-    #         extended_x = int(impact_x + slope * delta_y)
-
-    #         # Draw blue line
-    #         cv2.line(frame, impact_pos, (extended_x, y_limit), color, thickness)
-    #         self.HITTING_STUMPS = (extended_x, y_limit)
-        
-    #     return frame
     def _draw_blue_extension(self, frame, impact_pos, y_limit, color=(255, 0, 0), thickness=7):
         if not impact_pos or y_limit is None:
             return frame
@@ -750,130 +651,114 @@ class LBWDetectionModel:
 
         return frame
 
+    def _convert_inputs_to_720p(self):
+        os.makedirs(self.output_dir, exist_ok=True)
+
+        TARGET_W, TARGET_H = 1280, 720
+
+        # -------------------------
+        # Helper: resize with padding
+        # -------------------------
+        def resize_with_padding(img, target_w, target_h):
+            h, w = img.shape[:2]
+            scale = min(target_w / w, target_h / h)
+
+            new_w, new_h = int(w * scale), int(h * scale)
+            resized = cv2.resize(img, (new_w, new_h))
+
+            canvas = np.zeros((target_h, target_w, 3), dtype=np.uint8)
+            x_offset = (target_w - new_w) // 2
+            y_offset = (target_h - new_h) // 2
+
+            canvas[y_offset:y_offset + new_h, x_offset:x_offset + new_w] = resized
+            return canvas
+
+        # =========================
+        # 1. Convert VIDEO
+        # =========================
+        video_out_path = os.path.join(self.output_dir, "input_1280x720.mp4")
+
+        cap = cv2.VideoCapture(self.input_video_path)
+        if not cap.isOpened():
+            raise RuntimeError(f"Cannot open video: {self.input_video_path}")
+
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+        writer = cv2.VideoWriter(
+            video_out_path, fourcc, fps, (TARGET_W, TARGET_H)
+        )
+
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+
+            frame_720p = resize_with_padding(frame, TARGET_W, TARGET_H)
+            writer.write(frame_720p)
+
+        cap.release()
+        writer.release()
+
+        self.input_video_path = video_out_path
+
+        # =========================
+        # 2. Convert STUMP IMAGE
+        # =========================
+        img = cv2.imread(self.stump_img_path)
+        if img is None:
+            raise RuntimeError(f"Cannot read image: {self.stump_img_path}")
+
+        img_720p = resize_with_padding(img, TARGET_W, TARGET_H)
+        image_out_path = os.path.join(self.output_dir, "stump_1280x720.jpg")
+
+        cv2.imwrite(image_out_path, img_720p)
+        self.stump_img_path = image_out_path
+
+        print("✔ Conversion completed")
+        print("Video:", self.input_video_path)
+        print("Image:", self.stump_img_path)
 
     def _collect_data_from_video(self, draw_bboxes=False):
         """
         First pass: Collects all data (frames, positions, flags) without trajectory drawing.
         Assumes stumps are detected once.
         """
+        self._convert_inputs_to_720p()
+        # Detect stumps once (no drawing)
+        stump_img = cv2.imread(self.stump_img_path)
+        _ = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
+        if len(self.DETECTED_BOXES) == 2:
+            self.selected_stump = min(self.DETECTED_BOXES, key=lambda stump: stump[1])
+        self.detect_and_crop(stump_img, class_name='stumps')
+        cap = cv2.VideoCapture(self.input_video_path)
+
+        self.total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        print("Total Frames:", self.total_frames)
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+            self.frames.append(frame.copy())
+        cap.release()
+
+
         if MODEL_VERSION == "v2":
             print("🔁 Using TrackNet v2 pipeline")
-            return collect_data_tracknet_v2(self, draw_bboxes)
-        
-        if MODEL_VERSION == "v3":
+            collect_data_tracknet_v2(self, draw_bboxes)
+        elif MODEL_VERSION == "v3":
             print("🔁 Using TrackNet v3 (CSV) pipeline")
-            return collect_data_tracknet_v3(self, draw_bboxes)
-
-        if MODEL_VERSION == "v4":
+            collect_data_tracknet_v3(self, draw_bboxes)
+        elif MODEL_VERSION == "v4":
             print("🔁 Using Run TrackNet v4 pipeline")
-            return collect_data_tracknet_v4(self, draw_bboxes)
-
-        if MODEL_VERSION == "yolo":
-
+            collect_data_tracknet_v4(self, draw_bboxes)
+        elif MODEL_VERSION == "yolo":
             print("🔁 Using YOLO  pipeline")
-            return collect_data_yolo(self, draw_bboxes)
+            collect_data_yolo(self, draw_bboxes)
+        return
 
-        
+    
 
-    # def _compute_seaming_and_split_trajectories(self, pitching_frame, impact_frame):
-    #     """
-    #     Computes seaming based on post-pitch detected positions (up to impact) and splits trajectories.
-    #     """
-
-    #     # Split trajectories: pre up to pitching, post_detected from after pitching to impact
-    #     self.pre_positions = [self.positions_per_frame[f-1] for f in range(1, pitching_frame + 1) if self.positions_per_frame[f-1]]
-    #     self.post_detected_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame, impact_frame + 1) if self.positions_per_frame[f-1]]
-    #     print("Post pitching positions:", self.positions_per_frame)
-    #     print("Pre positions:", self.pre_positions)
-    #     print("Post detected positions:", self.post_detected_positions)
-    #     # Set impact pos to last post_detected (or fallback to pitch if no post)
-    #     self.impact_pos = self.post_detected_positions[-1][0] if self.post_detected_positions else (self.pre_positions[-1][0] if self.pre_positions else None)
-
-    #     # Seaming on post_detected
-    #     self.seaming = None
-    #     if len(self.post_detected_positions) > 1:
-    #         if self.post_detected_positions[-1][0][0] < self.post_detected_positions[-2][0][0]:
-    #             self.seaming = "Right"
-    #         elif self.post_detected_positions[-1][0][0] > self.post_detected_positions[-2][0][0]:
-    #             self.seaming = "Left"
-    # def _compute_seaming_and_split_trajectories(self, pitching_frame, impact_frame):
-    #     """
-    #     Computes seaming based on post-pitch detected positions (up to impact) and splits trajectories.
-    #     FIXED: Include all frame positions (including None for no-detection frames) to preserve frame-level alignment.
-    #     - Pre: frames 1 to pitching_frame (0-based: 0 to pitching_frame-1)
-    #     - Post-detected: frames pitching_frame+1 to impact_frame (0-based: pitching_frame to impact_frame-1)
-    #     - For seaming/impact_pos: Extract non-None positions to compute, but keep full sequence for rendering.
-    #     """
-    #     # FIXED: Slice full sequences including None (no 'if' filter)
-    #     # Pre up to pitching_frame (inclusive, 1-based -> 0-based slice)
-    #     self.pre_positions = self.positions_per_frame[:pitching_frame]  # Includes None, length = pitching_frame
-
-    #     # Post from after pitching to impact (inclusive, 1-based -> 0-based slice)
-    #     # FIXED: Start from pitching_frame (0-based index for frame pitching_frame+1, 1-based)
-    #     # End at impact_frame (exclusive for slice, so :impact_frame to include up to impact_frame-1, which is impact 1-based)
-    #     self.post_detected_positions = self.positions_per_frame[pitching_frame:impact_frame]
-
-    #     # FIXED: For seaming and impact_pos, extract non-None positions (sequences where ball was detected)
-    #     non_none_pre = [pos for pos in self.pre_positions if pos is not None and pos]
-    #     non_none_post = [pos for pos in self.post_detected_positions if pos is not None and pos]
-
-    #     # Set impact pos to last detected post (or fallback to last pre if no post)
-    #     self.impact_pos = None
-    #     if non_none_post:
-    #         self.impact_pos = non_none_post[-1][0]  # Assume first position in list
-    #     elif non_none_pre:
-    #         self.impact_pos = non_none_pre[-1][0]
-
-    #     # Seaming on non-None post positions (compare last two x if available)
-    #     self.seaming = None
-    #     if len(non_none_post) > 1:
-    #         last_x = non_none_post[-1][0][0]
-    #         prev_x = non_none_post[-2][0][0]
-    #         if last_x < prev_x:
-    #             self.seaming = "Right"
-    #         elif last_x > prev_x:
-    #             self.seaming = "Left"
-
-    #     print("Pre positions length:", len(self.pre_positions))
-    #     print("Post detected positions length:", len(self.post_detected_positions))
-
-
-    # def _compute_seaming_and_split_trajectories(self, pitching_frame, impact_frame):
-    #     """
-    #     Computes seaming based on post-pitch positions (up to impact) and splits trajectories.
-    #     FIXED: With span-limited positions (None outside), extract non-None within pre/post ranges.
-    #     - pre_positions: non-None from 0 to pitching_frame-1
-    #     - post_detected_positions: non-None from pitching_frame to impact_frame-1
-    #     - Handles skips outside span naturally (short lists if partial overlap).
-    #     - Seaming/impact_pos: From non-None post.
-    #     """
-    #     # Extract non-None positions for pre (up to pitching_frame, 1-based -> 0-based slice)
-    #     pre_range = range(0, pitching_frame)  # 0-based frames 0 to pitching-1
-    #     self.pre_positions = [self.positions_per_frame[i] for i in pre_range if self.positions_per_frame[i] is not None]
-
-    #     # Post from after pitch to impact (0-based: pitching_frame to impact_frame-1)
-    #     post_range = range(pitching_frame, impact_frame)
-    #     self.post_detected_positions = [self.positions_per_frame[i] for i in post_range if self.positions_per_frame[i] is not None]
-
-    #     # impact_pos: Last non-None post (or last pre)
-    #     self.impact_pos = None
-    #     if self.post_detected_positions:
-    #         self.impact_pos = self.post_detected_positions[-1][0]
-    #     elif self.pre_positions:
-    #         self.impact_pos = self.pre_positions[-1][0]
-    #     print("Impact_Pos",self.impact_pos)
-    #     # Seaming on non-None post (last two x)
-    #     self.seaming = None
-    #     if len(self.post_detected_positions) > 1:
-    #         last_x = self.post_detected_positions[-1][0][0]
-    #         prev_x = self.post_detected_positions[-2][0][0]
-    #         if last_x < prev_x:
-    #             self.seaming = "Right"
-    #         elif last_x > prev_x:
-    #             self.seaming = "Left"
-
-    #     print("Pre positions length (non-None):", len(self.pre_positions))
-    #     print("Post detected positions length (non-None):", len(self.post_detected_positions))
 
     def _compute_seaming_and_split_trajectories(self, pitching_frame, impact_frame):
         """
@@ -917,326 +802,6 @@ class LBWDetectionModel:
         print("Post detected positions length (non-None):", len(self.post_detected_positions))
         print("Impact_Pos", self.impact_pos)
         return
-
-
-
-    # def render_video_with_trajectories(self, pitching_frame, impact_frame, y_limit=None):
-    #     """
-    #     Second pass: Renders the video with trajectory guidelines.
-    #     - Red lines for pre-pitch (growing until pitch).
-    #     - Red lines for post-pitch detected up to impact (growing until impact).
-    #     - Connection in red.
-    #     - After impact, full red trajectory + blue extension from impact to hitting (static).
-    #     - No red after impact; only predicted blue.
-    #     """
-    #     total_frames = len(self.frames)
-    #     frame_width, frame_height = self.frames[0].shape[1], self.frames[0].shape[0]
-    #     # fps = self.FPS  # Assume or get from original
-
-    #     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    #     out = cv2.VideoWriter(self.output_video_path, fourcc, self.FPS, (frame_width, frame_height))
-
-    #     # Pre-compute stump overlays (same for all frames)
-    #     stump_img = cv2.imread(self.stump_img_path)
-    #     stump_annotated = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
-    #     for crop_path, coords in self.CROPS:
-    #         cropped_img = cv2.imread(crop_path)
-    #         self.overlay_image(stump_annotated, cropped_img, coords)
-
-    #     # Compute seaming and split trajectories up to impact
-    #     self._compute_seaming_and_split_trajectories(pitching_frame, impact_frame)
-    #     # print("Seaming:", self.seaming)
-    #     print("Pre positions count:", len(self.pre_positions))
-    #     print("Post detected positions count:", len(self.post_detected_positions))
-
-    #     # 0-based indices
-    #     pitch_idx = pitching_frame - 1
-    #     impact_idx = impact_frame - 1
-
-    #     for i in range(total_frames):
-    #         frame = self.frames[i].copy()
-
-    #         # Add stump overlays and polygon
-    #         for crop_path, coords in self.CROPS:
-    #             cropped_img = cv2.imread(crop_path)
-    #             self.overlay_image(frame, cropped_img, coords)
-    #         if len(self.DETECTED_BOXES) == 2:
-    #             frame = self.detect_and_draw_boxes_with_overlay(frame, stump_img, draw=True)
-
-    #         # Pre-pitch growing red (up to pitch frame)
-    #         if i <= pitch_idx:
-    #             pre_up_to = self.pre_positions[:i+1]
-    #             if pre_up_to:
-    #                 frame = self._draw_trajectory_lines(frame, pre_up_to, color=(0, 0, 255))  # red
-
-    #         # Post-pitch detected growing red (from pitch to impact)
-    #         if i > pitch_idx and i <= impact_idx:
-    #             # Full pre red
-    #             if self.pre_positions:
-    #                 frame = self._draw_trajectory_lines(frame, self.pre_positions, color=(0, 0, 255))
-
-    #             # Connection from last pre to first post (red)
-    #             if self.pre_positions and self.post_detected_positions:
-    #                 last_pre = self.pre_positions[-1][0]
-    #                 first_post = self.post_detected_positions[0][0]
-    #                 frame = self._draw_connection_line(frame, last_pre, first_post, color=(255, 255, 255))
-
-    #             # Growing post detected up to current
-    #             post_up_to_idx = i - pitch_idx
-    #             post_up_to = self.post_detected_positions[:min(post_up_to_idx, len(self.post_detected_positions))]
-    #             if post_up_to:
-    #                 frame = self._draw_trajectory_lines(frame, post_up_to, color=(0, 0, 255))
-
-    #         # After impact: full red (pre + connection + post detected) + static blue extension
-    #         if i > impact_idx:
-    #             # Full pre red
-    #             if self.pre_positions:
-    #                 frame = self._draw_trajectory_lines(frame, self.pre_positions, color=(0, 0, 255))
-
-    #             # Connection red
-    #             if self.pre_positions and self.post_detected_positions:
-    #                 last_pre = self.pre_positions[-1][0]
-    #                 first_post = self.post_detected_positions[0][0]
-    #                 frame = self._draw_connection_line(frame, last_pre, first_post, color=(0, 0, 255))
-
-    #             # Full post detected red (up to impact)
-    #             if self.post_detected_positions:
-    #                 frame = self._draw_trajectory_lines(frame, self.post_detected_positions, color=(0, 0, 255))
-
-    #             # Blue extension if below stump
-    #             if self.has_ball_below_stump and y_limit is not None and self.impact_pos:
-    #                 frame = self._draw_blue_extension(frame, self.impact_pos, y_limit)
-
-    #         # Final frame: Set RESULT_FRAME and points
-    #         if i == total_frames - 1:
-    #             self.RESULT_FRAME = frame.copy()
-    #             if self.pre_positions:
-    #                 self.PITCH_POINT = self.pre_positions[-1][0]  # Apex as last pre
-    #                 self.PITCH_BOUNCE = True
-    #             if self.impact_pos:
-    #                 self.IMPACT_POINT = self.impact_pos
-
-    #         out.write(frame)
-
-    #     out.release()
-
-    # def render_video_with_trajectories(self, pitching_frame, impact_frame, y_limit=None):
-    #     """
-    #     Second pass: Renders the video with trajectory guidelines.
-    #     FIXED: With span-limited positions (None outside), drawing skips outside naturally.
-    #     - Growth slices include None, but _draw_trajectory_lines skips lines to/from None.
-    #     - Pre-compute last_pre/first_post from non-None ends.
-    #     - Post-impact full draws use full pre/post lists (non-None only).
-    #     - Ensures no rendering outside detection span.
-    #     """
-    #     total_frames = len(self.frames)
-    #     frame_width, frame_height = self.frames[0].shape[1], self.frames[0].shape[0]
-    #     fps = 30  # Assume or get from original
-
-    #     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    #     out = cv2.VideoWriter(self.output_video_path, fourcc, fps, (frame_width, frame_height))
-
-    #     # Pre-compute stump overlays (same for all frames)
-    #     stump_img = cv2.imread(self.stump_img_path)
-    #     stump_annotated = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
-    #     for crop_path, coords in self.CROPS:
-    #         cropped_img = cv2.imread(crop_path)
-    #         self.overlay_image(stump_annotated, cropped_img, coords)
-
-    #     # Compute seaming and split trajectories (non-None within ranges)
-    #     self._compute_seaming_and_split_trajectories(pitching_frame, impact_frame)
-    #     print("Seaming:", self.seaming)
-
-    #     # 0-based indices
-    #     pitch_idx = pitching_frame - 1
-    #     impact_idx = impact_frame - 1
-
-    #     # FIXED: Pre-compute last_pre/first_post from non-None (search ends)
-    #     last_pre_pos = None
-    #     for i in range(pitch_idx, -1, -1):  # Backward from pitch_idx
-    #         if self.positions_per_frame[i] is not None:
-    #             last_pre_pos = self.positions_per_frame[i][0]
-    #             break
-    #     first_post_pos = None
-    #     for i in range(pitching_frame, min(impact_frame, total_frames)):
-    #         if self.positions_per_frame[i] is not None:
-    #             first_post_pos = self.positions_per_frame[i][0]
-    #             break
-
-    #     for i in range(total_frames):
-    #         frame = self.frames[i].copy()
-
-    #         # Add stump overlays and polygon
-    #         for crop_path, coords in self.CROPS:
-    #             cropped_img = cv2.imread(crop_path)
-    #             self.overlay_image(frame, cropped_img, coords)
-    #         if len(self.DETECTED_BOXES) == 2:
-    #             frame = self.detect_and_draw_boxes_with_overlay(frame, stump_img, draw=True)
-
-    #         # Pre-pitch growing red (up to pitch frame; slice positions 0 to i)
-    #         if i <= pitch_idx:
-    #             pre_up_to_slice = self.positions_per_frame[:i+1]
-    #             frame = self._draw_trajectory_lines(frame, pre_up_to_slice, color=(0, 0, 255))  # Skips None
-
-    #         # Post-pitch detected growing red (from pitch to impact)
-    #         if i > pitch_idx and i <= impact_idx:
-    #             # Full pre (all before i, but limited to non-None)
-    #             pre_full_slice = self.positions_per_frame[:pitching_frame]
-    #             frame = self._draw_trajectory_lines(frame, pre_full_slice, color=(0, 0, 255))
-
-    #             # Connection from last pre to first post (if exist)
-    #             if last_pre_pos and first_post_pos:
-    #                 frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Growing post up to i
-    #             post_up_to_slice = self.positions_per_frame[pitching_frame:i+1]
-    #             frame = self._draw_trajectory_lines(frame, post_up_to_slice, color=(0, 0, 255))
-
-    #         # After impact: full red (pre + connection + full post) + static blue extension
-    #         if i > impact_idx:
-    #             # Full pre
-    #             pre_full_slice = self.positions_per_frame[:pitching_frame]
-    #             frame = self._draw_trajectory_lines(frame, pre_full_slice, color=(0, 0, 255))
-
-    #             # Connection
-    #             if last_pre_pos and first_post_pos:
-    #                 frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Full post up to impact
-    #             post_full_slice = self.positions_per_frame[pitching_frame:impact_frame]
-    #             frame = self._draw_trajectory_lines(frame, post_full_slice, color=(0, 0, 255))
-
-    #             # Blue extension if below stump
-    #             if self.has_ball_below_stump and y_limit is not None and self.impact_pos:
-    #                 frame = self._draw_blue_extension(frame, self.impact_pos, y_limit)
-
-    #         # Final frame: Set RESULT_FRAME and points (use impact_pos/PITCH_POINT from detection)
-    #         if i == total_frames - 1:
-    #             self.RESULT_FRAME = frame.copy()
-    #             self.PITCH_BOUNCE = bool(self.PITCH_POINT)  # True if detected
-
-    #         out.write(frame)
-
-    #     out.release()
-
-    # def render_video_with_trajectories(self, pitching_frame, impact_frame, y_limit=None):
-    #     """
-    #     Second pass: Renders the video with trajectory guidelines.
-    #     FIXED: Use self.original_frames to limit growing trajectory to last confirmed YOLO detection <= current frame.
-    #     - For pre growing (i <= pitch_idx): Find last_orig_pre = max(orig <= current_frame=i+1, or None); if exists, slice positions up to last_orig_pre (1-based, 0-based index last_orig_pre).
-    #     - Draw smoothed line up to that point only (includes interp between previous originals, but stops at last confirmed).
-    #     - For post growing (pitch < i <= impact): last_orig_post = max(orig <= i+1 in post range); slice pre full (up to pitch) + post up to last_orig_post.
-    #     - Connection: Only if last pre orig and first post orig exist and i >= first post orig.
-    #     - After impact: Full pre/post (all smoothed, as all "reached").
-    #     - For early pitching=1: pre empty (no orig <=0), so no pre line until first orig.
-    #     - _draw_trajectory_lines unchanged (draws given slice, skipping None).
-    #     - Pre-compute last_pre/first_post now based on original_frames near boundaries.
-    #     """
-    #     total_frames = len(self.frames)
-    #     frame_width, frame_height = self.frames[0].shape[1], self.frames[0].shape[0]
-    #     fps = 30  # Assume or get from original
-
-    #     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    #     out = cv2.VideoWriter(self.output_video_path, fourcc, fps, (frame_width, frame_height))
-
-    #     # Pre-compute stump overlays (same for all frames)
-    #     stump_img = cv2.imread(self.stump_img_path)
-    #     stump_annotated = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
-    #     for crop_path, coords in self.CROPS:
-    #         cropped_img = cv2.imread(crop_path)
-    #         self.overlay_image(stump_annotated, cropped_img, coords)
-
-    #     # Compute seaming and split trajectories (non-None within ranges)
-    #     self._compute_seaming_and_split_trajectories(pitching_frame, impact_frame)
-    #     print("Seaming:", self.seaming)
-
-    #     # 0-based indices
-    #     pitch_idx = pitching_frame - 1
-    #     impact_idx = impact_frame - 1
-
-    #     # FIXED: Pre-compute originals in pre/post for boundary connections
-    #     pre_originals = [f for f in self.original_frames if f < pitching_frame]
-    #     post_originals = [f for f in self.original_frames if pitching_frame <= f <= impact_frame]
-    #     last_pre_orig_frame = max(pre_originals) if pre_originals else None
-    #     first_post_orig_frame = min(post_originals) if post_originals else None
-    #     last_pre_pos = self.positions_per_frame[last_pre_orig_frame - 1][0] if last_pre_orig_frame and self.positions_per_frame[last_pre_orig_frame - 1] else None
-    #     first_post_pos = self.positions_per_frame[first_post_orig_frame - 1][0] if first_post_orig_frame and self.positions_per_frame[first_post_orig_frame - 1] else None
-
-    #     for i in range(total_frames):
-    #         frame = self.frames[i].copy()
-    #         current_frame_num = i + 1  # 1-based for orig comparison
-
-    #         # Add stump overlays and polygon
-    #         for crop_path, coords in self.CROPS:
-    #             cropped_img = cv2.imread(crop_path)
-    #             self.overlay_image(frame, cropped_img, coords)
-    #         if len(self.DETECTED_BOXES) == 2:
-    #             frame = self.detect_and_draw_boxes_with_overlay(frame, stump_img, draw=True)
-
-    #         # FIXED: Pre-pitch growing red: up to last original <= current_frame_num
-    #         if i <= pitch_idx:
-    #             pre_origs_up_to_now = [f for f in pre_originals if f <= current_frame_num]
-    #             if pre_origs_up_to_now:
-    #                 last_pre_up_to = max(pre_origs_up_to_now)
-    #                 pre_up_to_idx = last_pre_up_to - 1  # 0-based slice end
-    #                 pre_up_to_slice = self.positions_per_frame[:pre_up_to_idx + 1]
-    #                 frame = self._draw_trajectory_lines(frame, pre_up_to_slice, color=(0, 0, 255))  # Up to confirmed orig
-    #             # Else: No originals yet, no draw
-
-    #         # FIXED: Post-pitch detected growing red (from pitch to impact)
-    #         if i > pitch_idx and i <= impact_idx:
-    #             # Full pre up to last pre orig (all confirmed by now, as i > pitch)
-    #             if pre_originals:
-    #                 full_pre_up_to = max(pre_originals)
-    #                 full_pre_idx = full_pre_up_to - 1
-    #                 pre_full_slice = self.positions_per_frame[:full_pre_idx + 1]
-    #                 frame = self._draw_trajectory_lines(frame, pre_full_slice, color=(0, 0, 255))
-
-    #                 # Connection only if i >= first_post_orig_frame and last_pre/first_post exist
-    #                 if first_post_orig_frame and current_frame_num >= first_post_orig_frame and last_pre_pos and first_post_pos:
-    #                     frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Growing post up to last post orig <= current_frame_num
-    #             post_origs_up_to_now = [f for f in post_originals if f <= current_frame_num]
-    #             if post_origs_up_to_now:
-    #                 last_post_up_to = max(post_origs_up_to_now)
-    #                 post_up_to_idx = last_post_up_to - 1
-    #                 post_up_to_slice = self.positions_per_frame[pitching_frame : post_up_to_idx + 1]
-    #                 frame = self._draw_trajectory_lines(frame, post_up_to_slice, color=(0, 0, 255))  # From pitch onwards
-    #             # Else: No post orig yet, no post draw
-
-    #         # FIXED: After impact: full red (pre + connection + full post) + static blue extension
-    #         if i > impact_idx:
-    #             # Full pre (all confirmed)
-    #             if pre_originals:
-    #                 full_pre_up_to = max(pre_originals)
-    #                 full_pre_idx = full_pre_up_to - 1
-    #                 pre_full_slice = self.positions_per_frame[:full_pre_idx + 1]
-    #                 frame = self._draw_trajectory_lines(frame, pre_full_slice, color=(0, 0, 255))
-
-    #                 # Connection (all post confirmed)
-    #                 if first_post_orig_frame and last_pre_pos and first_post_pos:
-    #                     frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Full post up to impact (all smoothed between originals)
-    #             if post_originals:
-    #                 full_post_up_to = max(post_originals)
-    #                 full_post_idx = full_post_up_to - 1
-    #                 post_full_slice = self.positions_per_frame[pitching_frame : full_post_idx + 1]
-    #                 frame = self._draw_trajectory_lines(frame, post_full_slice, color=(0, 0, 255))
-
-    #             # Blue extension if below stump
-    #             if self.has_ball_below_stump and y_limit is not None and self.impact_pos:
-    #                 frame = self._draw_blue_extension(frame, self.impact_pos, y_limit)
-
-    #         # Final frame: Set RESULT_FRAME and points (use impact_pos/PITCH_POINT from detection)
-    #         if i == total_frames - 1:
-    #             self.RESULT_FRAME = frame.copy()
-    #             self.PITCH_BOUNCE = bool(self.PITCH_POINT)  # True if detected
-
-    #         out.write(frame)
-
-    #     out.release()
 
     def render_video_with_trajectories(self, pitching_frame, impact_frame, y_limit=None):
         """
@@ -1359,1482 +924,6 @@ class LBWDetectionModel:
 
         out.release()
 
-    # def render_video_with_trajectories(self, pitching_frame, impact_frame, y_limit=None):
-    #     """
-    #     Second pass: Renders the video with trajectory guidelines.
-    #     - Red lines for pre-pitch (growing until pitch).
-    #     - Red lines for post-pitch detected up to impact (growing until impact).
-    #     - Connection in red.
-    #     - After impact, full red trajectory + blue extension from impact to hitting (static).
-    #     - No red after impact; only predicted blue.
-    #     FIXED: Now works with full sequences including None/empty, so slicing [:i+1] aligns exactly with frame indices.
-    #     - _draw_trajectory_lines already skips lines where prev/curr is None or empty (no change needed).
-    #     - Connection: Only if last pre and first post non-None.
-    #     - Full draws post-impact: Iterates full lists, skipping None in connections.
-    #     """
-    #     total_frames = len(self.frames)
-    #     frame_width, frame_height = self.frames[0].shape[1], self.frames[0].shape[0]
-    #     fps = 30  # Assume or get from original
-
-    #     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    #     out = cv2.VideoWriter(self.output_video_path, fourcc, fps, (frame_width, frame_height))
-
-    #     # Pre-compute stump overlays (same for all frames)
-    #     stump_img = cv2.imread(self.stump_img_path)
-    #     stump_annotated = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
-    #     for crop_path, coords in self.CROPS:
-    #         cropped_img = cv2.imread(crop_path)
-    #         self.overlay_image(stump_annotated, cropped_img, coords)
-
-    #     # Compute seaming and split trajectories up to impact (now includes None)
-    #     self._compute_seaming_and_split_trajectories(pitching_frame, impact_frame)
-    #     print("Seaming:", self.seaming)
-    #     print("Pre positions length (incl. None):", len(self.pre_positions))
-    #     print("Post detected positions length (incl. None):", len(self.post_detected_positions))
-    #     print("Non-None post count:", len([p for p in self.post_detected_positions if p]))
-
-    #     # 0-based indices (pitching_frame/impact_frame are 1-based)
-    #     pitch_idx = pitching_frame - 1
-    #     impact_idx = impact_frame - 1
-
-    #     # FIXED: Get first/last non-None for connection (pre-compute for efficiency)
-    #     last_pre_pos = None
-    #     for pos in reversed(self.pre_positions):
-    #         if pos and pos[0]:  # Non-None and has position
-    #             last_pre_pos = pos[0]
-    #             break
-    #     first_post_pos = None
-    #     for pos in self.post_detected_positions:
-    #         if pos and pos[0]:
-    #             first_post_pos = pos[0]
-    #             break
-
-    #     for i in range(total_frames):
-    #         frame = self.frames[i].copy()
-
-    #         # Add stump overlays and polygon
-    #         for crop_path, coords in self.CROPS:
-    #             cropped_img = cv2.imread(crop_path)
-    #             self.overlay_image(frame, cropped_img, coords)
-    #         if len(self.DETECTED_BOXES) == 2:
-    #             frame = self.detect_and_draw_boxes_with_overlay(frame, stump_img, draw=True)
-
-    #         # Pre-pitch growing red (up to pitch frame; slice includes up to i)
-    #         if i < pitch_idx:  # FIXED: Strict < pitch_idx for pre-only growth (pitch frame shows full pre)
-    #             pre_up_to = self.pre_positions[:i+1]
-    #             if pre_up_to:
-    #                 frame = self._draw_trajectory_lines(frame, pre_up_to, color=(0, 0, 255))  # red
-    #         elif i == pitch_idx:
-    #             # On pitch frame: Full pre red
-    #             if self.pre_positions:
-    #                 frame = self._draw_trajectory_lines(frame, self.pre_positions, color=(0, 0, 255))
-
-    #         # Post-pitch detected growing red (from after pitch to impact)
-    #         if i > pitch_idx and i <= impact_idx:
-    #             # Full pre red (static)
-    #             if self.pre_positions:
-    #                 frame = self._draw_trajectory_lines(frame, self.pre_positions, color=(0, 0, 255))
-
-    #             # Connection from last pre to first post (red, if both exist)
-    #             if last_pre_pos and first_post_pos:
-    #                 frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Growing post detected up to current frame
-    #             # FIXED: Slice from start of post to current relative index
-    #             post_start_idx = len(self.pre_positions)  # Absolute frame index for post start
-    #             rel_post_idx = i - post_start_idx
-    #             post_up_to = self.post_detected_positions[:min(rel_post_idx + 1, len(self.post_detected_positions))]
-    #             if post_up_to:
-    #                 frame = self._draw_trajectory_lines(frame, post_up_to, color=(0, 0, 255))
-
-    #         # After impact: full red (pre + connection + full post detected up to impact) + static blue extension
-    #         if i > impact_idx:
-    #             # Full pre red
-    #             if self.pre_positions:
-    #                 frame = self._draw_trajectory_lines(frame, self.pre_positions, color=(0, 0, 255))
-
-    #             # Connection red
-    #             if last_pre_pos and first_post_pos:
-    #                 frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Full post detected red (up to impact, including skips)
-    #             if self.post_detected_positions:
-    #                 frame = self._draw_trajectory_lines(frame, self.post_detected_positions, color=(0, 0, 255))
-
-    #             # Blue extension if below stump
-    #             if self.has_ball_below_stump and y_limit is not None and self.impact_pos:
-    #                 frame = self._draw_blue_extension(frame, self.impact_pos, y_limit)
-
-    #         # Final frame: Set RESULT_FRAME and points
-    #         if i == total_frames - 1:
-    #             self.RESULT_FRAME = frame.copy()
-    #             # FIXED: Use non-None last for points
-    #             non_none_pre = [p for p in self.pre_positions if p and p[0]]
-    #             non_none_post = [p for p in self.post_detected_positions if p and p[0]]
-    #             if non_none_pre:
-    #                 self.PITCH_POINT = non_none_pre[-1][0]  # Last detected pre as apex
-    #                 self.PITCH_BOUNCE = True
-    #             if self.impact_pos:
-    #                 self.IMPACT_POINT = self.impact_pos
-
-    #         out.write(frame)
-
-    #     out.release()
-    # def render_video_with_trajectories(self, pitching_frame, impact_frame, y_limit=None):
-    #     """
-    #     Second pass: Renders the video with trajectory guidelines.
-    #     - Red lines for pre-pitch (growing until pitch).
-    #     - Red lines for post-pitch detected up to impact (growing until impact).
-    #     - Connection in red.
-    #     - After impact, full red trajectory + blue extension from impact to hitting (static).
-    #     - No red after impact; only predicted blue.
-    #     FIXED: Interpolation fills all frames, so no None/empty handling needed.
-    #     - Direct slicing for growth ([:i+1] connects continuously via spline).
-    #     - Pre-compute last_pre/first_post (direct last/first now).
-    #     - _draw_trajectory_lines connects all consecutive (smooth curve from interp).
-    #     - Simplified checks (assume pos lists non-empty).
-    #     """
-    #     total_frames = len(self.frames)
-    #     frame_width, frame_height = self.frames[0].shape[1], self.frames[0].shape[0]
-    #     fps = 30  # Assume or get from original
-
-    #     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    #     out = cv2.VideoWriter(self.output_video_path, fourcc, fps, (frame_width, frame_height))
-
-    #     # Pre-compute stump overlays (same for all frames)
-    #     stump_img = cv2.imread(self.stump_img_path)
-    #     stump_annotated = self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
-    #     for crop_path, coords in self.CROPS:
-    #         cropped_img = cv2.imread(crop_path)
-    #         self.overlay_image(stump_annotated, cropped_img, coords)
-
-    #     # Compute seaming and split trajectories (now continuous)
-    #     self._compute_seaming_and_split_trajectories(pitching_frame, impact_frame)
-    #     print("Seaming:", self.seaming)
-
-    #     # 0-based indices (pitching_frame/impact_frame are 1-based)
-    #     pitch_idx = pitching_frame - 1
-    #     impact_idx = impact_frame - 1
-
-    #     # FIXED: Direct last_pre/first_post (no search needed)
-    #     last_pre_pos = self.pre_positions[-1][0] if self.pre_positions else None
-    #     first_post_pos = self.post_detected_positions[0][0] if self.post_detected_positions else None
-
-    #     for i in range(total_frames):
-    #         frame = self.frames[i].copy()
-
-    #         # Add stump overlays and polygon
-    #         for crop_path, coords in self.CROPS:
-    #             cropped_img = cv2.imread(crop_path)
-    #             self.overlay_image(frame, cropped_img, coords)
-    #         if len(self.DETECTED_BOXES) == 2:
-    #             frame = self.detect_and_draw_boxes_with_overlay(frame, stump_img, draw=True)
-
-    #         # Pre-pitch growing red (up to pitch frame)
-    #         if i <= pitch_idx:
-    #             pre_up_to = self.pre_positions[:i+1]
-    #             frame = self._draw_trajectory_lines(frame, pre_up_to, color=(0, 0, 255))  # red, continuous
-
-    #         # Post-pitch detected growing red (from pitch to impact)
-    #         if i > pitch_idx and i <= impact_idx:
-    #             # Full pre red
-    #             frame = self._draw_trajectory_lines(frame, self.pre_positions, color=(0, 0, 255))
-
-    #             # Connection from last pre to first post (red)
-    #             if last_pre_pos and first_post_pos:
-    #                 frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Growing post detected up to current (relative slice)
-    #             post_start_idx = pitching_frame  # 0-based start of post
-    #             rel_post_idx = i - post_start_idx
-    #             post_up_to = self.post_detected_positions[:min(rel_post_idx + 1, len(self.post_detected_positions))]
-    #             frame = self._draw_trajectory_lines(frame, post_up_to, color=(0, 0, 255))
-
-    #         # After impact: full red (pre + connection + full post detected) + static blue extension
-    #         if i > impact_idx:
-    #             # Full pre red
-    #             frame = self._draw_trajectory_lines(frame, self.pre_positions, color=(0, 0, 255))
-
-    #             # Connection red
-    #             if last_pre_pos and first_post_pos:
-    #                 frame = self._draw_connection_line(frame, last_pre_pos, first_post_pos, color=(0, 0, 255))
-
-    #             # Full post detected red
-    #             frame = self._draw_trajectory_lines(frame, self.post_detected_positions, color=(0, 0, 255))
-
-    #             # Blue extension if below stump
-    #             if self.has_ball_below_stump and y_limit is not None and self.impact_pos:
-    #                 frame = self._draw_blue_extension(frame, self.impact_pos, y_limit)
-
-    #         # Final frame: Set RESULT_FRAME and points
-    #         if i == total_frames - 1:
-    #             self.RESULT_FRAME = frame.copy()
-    #             if self.pre_positions:
-    #                 self.PITCH_POINT = self.pre_positions[-1][0]  # Last pre (interpolated apex)
-    #                 self.PITCH_BOUNCE = True
-    #             if self.impact_pos:
-    #                 self.IMPACT_POINT = self.impact_pos
-
-    #         out.write(frame)
-
-    #     out.release()
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # Detect pitching and impact
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-        
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # Find pitch and impact points (for fallback)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty:
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     if not impact_row.empty:
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     if not self.PITCH_BOUNCE or not self.post_detected_positions:
-    #         return (False, "Pitch Bounce not detected")
-
-    #     # Compute temp for seaming deviation (as in original, on post_detected)
-    #     temp = []
-    #     prev = 0
-    #     for pos in self.post_detected_positions:
-    #         if pos:
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     # print("temp", temp)
-
-    #     return (True, "successfully done")
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: Minor updates for new splitting (print non-None counts); adjust checks for non-None post.
-    #     - PITCH_BOUNCE now True if any pre detected.
-    #     - Return success if trajectories split (even with skips).
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # Detect pitching and impact
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-        
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # Find pitch and impact points (for fallback, using DF for exact frames)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty:
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     if not impact_row.empty:
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if PITCH_BOUNCE (pre detected) and post sequence exists (even if sparse)
-    #     non_none_post = [p for p in self.post_detected_positions if p and p[0]]
-    #     if not self.PITCH_BOUNCE or len(self.post_detected_positions) == 0:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (as in original, on non-None post)
-    #     temp = []
-    #     prev = 0
-    #     for pos in non_none_post:
-    #         if pos:
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: After collecting detections, interpolate missing cx/cy using spline on full frame DataFrame.
-    #     - Merges with full frames to create df_full with NaNs for missing detections.
-    #     - Applies spline interpolation (order=2) for smooth trajectory filling.
-    #     - Follows with ffill/bfill to handle boundary NaNs (e.g., start/end gaps).
-    #     - Rebuilds positions_per_frame from interpolated df_full (no None if filled).
-    #     - Drops any remaining NaN rows post-interp for clean positions.
-    #     - Ensures at least some detections before interp; otherwise fails early.
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # FIXED: Interpolate trajectories to fill missing detections
-    #     # Create full frame DataFrame
-    #     full_frames = pd.DataFrame({'frame': range(1, total_frames + 1)})
-    #     df_full = full_frames.merge(self.ball_detections_df[['frame', 'cx', 'cy']], on='frame', how='left')
-        
-    #     # Spline interpolate (requires at least 3 points; order=2 for quadratic)
-    #     if len(df_full.dropna(subset=['cx', 'cy'])) >= 3:
-    #         df_full['cx'] = df_full['cx'].interpolate(method='spline', order=2)
-    #         df_full['cy'] = df_full['cy'].interpolate(method='spline', order=2)
-    #         # Handle boundary NaNs with forward/backward fill
-    #         df_full['cx'] = df_full['cx'].ffill().bfill()
-    #         df_full['cy'] = df_full['cy'].ffill().bfill()
-    #     else:
-    #         # Fallback: linear if insufficient points for spline
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill().bfill()
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill().bfill()
-
-    #     # FIXED: Rebuild positions_per_frame from interpolated df_full (no None)
-    #     self.positions_per_frame = []
-    #     self.ball_detections_df = df_full.dropna(subset=['cx', 'cy']).copy()  # Update DF to interpolated (clean)
-    #     for _, row in df_full.iterrows():
-    #         if pd.notna(row['cx']) and pd.notna(row['cy']):
-    #             self.positions_per_frame.append([(int(row['cx']), int(row['cy']))])  # List with one position
-    #         else:
-    #             self.positions_per_frame.append([])  # Empty if still NaN (rare after fill)
-
-    #     print(f"Interpolated: Original detections {len(self.ball_detections_df) - len(df_full.dropna())} filled, total frames {total_frames}")
-
-    #     # Detect pitching and impact (now on interpolated DF; smoother peaks)
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # Find pitch and impact points (for fallback, using interpolated DF)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty:
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     if not impact_row.empty:
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories (now continuous, no None)
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if interpolated trajectories exist (PITCH_BOUNCE if pre length >0)
-    #     if len(self.pre_positions) == 0 or len(self.post_detected_positions) == 0:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (on full interpolated post)
-    #     temp = []
-    #     prev = 0
-    #     for pos in self.post_detected_positions:
-    #         if pos:  # Should always be true now
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
-
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: Include 'method' in merge to preserve column; fill NaN 'method' with 'YOLO' post-interp for detection.
-    #     - Adjust print to accurately report gaps filled (total - original detections).
-    #     - After interp/ffill/bfill, all cx/cy filled; set method='YOLO' for interpolated rows so detect_pitch_and_impact uses full smooth DF.
-    #     - Rebuild positions_per_frame for all frames (no empty post-interp).
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # FIXED: Interpolate trajectories to fill missing detections
-    #     # Create full frame DataFrame
-    #     num_original = len(self.ball_detections_df)
-    #     full_frames = pd.DataFrame({'frame': range(1, total_frames + 1)})
-    #     df_full = full_frames.merge(self.ball_detections_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
-    #     df_full.to_csv("df_full_before.csv", index=False)
-    #     # Spline interpolate (requires at least 3 points; order=2 for quadratic)
-    #     if num_original >= 3:
-    #         df_full['cx'] = df_full['cx'].interpolate(method='spline', order=2)
-    #         df_full['cy'] = df_full['cy'].interpolate(method='spline', order=2)
-    #         # Handle boundary NaNs with forward/backward fill
-    #         df_full['cx'] = df_full['cx'].ffill().bfill()
-    #         df_full['cy'] = df_full['cy'].ffill().bfill()
-    #     else:
-    #         # Fallback: linear if insufficient points for spline
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill().bfill()
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill().bfill()
-        
-
-    #     # FIXED: Fill 'method' NaNs with 'YOLO' for interpolated rows (allows full DF in detection)
-    #     df_full['method'] = df_full['method'].fillna('YOLO')
-    #     df_full.to_csv("df_full_after.csv", index=False)
-    #     # print(df_full)
-    #     # FIXED: Rebuild positions_per_frame from interpolated df_full (one position per frame)
-    #     self.positions_per_frame = []
-    #     self.ball_detections_df = df_full.copy()  # Update DF to full interpolated (no dropna needed)
-    #     num_filled = total_frames - num_original
-    #     print(f"Interpolated: {num_filled} gaps filled, original {num_original}, total frames {total_frames}")
-
-    #     for _, row in df_full.iterrows():
-    #         self.positions_per_frame.append([(int(row['cx']), int(row['cy']))])  # Always non-empty
-
-    #     # Detect pitching and impact (on full interpolated DF with 'method' filled)
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss        
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # Find pitch and impact points (for fallback, using interpolated DF)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty:
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     if not impact_row.empty:
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories (now continuous, no None)
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if interpolated trajectories exist (pre/post lengths >0)
-    #     if len(self.pre_positions) == 0 or len(self.post_detected_positions) == 0:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (on full interpolated post)
-    #     temp = []
-    #     prev = 0
-    #     for pos in self.post_detected_positions:
-    #         curr_x = pos[0][0]
-    #         if prev != 0:
-    #             temp.append(abs(prev - curr_x))
-    #         prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: Remove unused/broken frame_to_idx comprehension (caused tuple indexing error on iterrows()).
-    #     - No other changes; positions_per_frame rebuild uses clean iterrows() loop.
-    #     - Added empty row checks for pitch/impact points (avoids iloc on empty).
-    #     - Detection span limits ensure pitching/impact within [min_frame, max_frame].
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # FIXED: Pre-detection smoothing within detection span (no outside addition)
-    #     original_df = self.ball_detections_df.copy()  # Original detections only
-    #     num_original = len(original_df)
-        
-    #     if num_original < 2:
-    #         return (False, "Too few detections for smoothing")
-
-    #     min_frame = int(original_df['frame'].min())
-    #     max_frame = int(original_df['frame'].max())
-    #     span_frames = max_frame - min_frame + 1
-    #     print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
-
-    #     # Create base df_full for span frames (will fill all within span)
-    #     span_frames_list = list(range(min_frame, max_frame + 1))
-    #     df_full = pd.DataFrame({'frame': span_frames_list})
-
-    #     # Merge original to df_full (NaNs for gaps within span)
-    #     df_full = df_full.merge(original_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
-
-    #     # FIXED: Fit and evaluate CubicSpline on original for smoothing before detection
-    #     if num_original >= 3:
-    #         frames_orig = original_df['frame'].values
-    #         cx_orig = original_df['cx'].values
-    #         cy_orig = original_df['cy'].values
-    #         try:
-    #             spline_x = CubicSpline(frames_orig, cx_orig)
-    #             spline_y = CubicSpline(frames_orig, cy_orig)
-    #             # Evaluate only within span (no extrapolation); preserve originals
-    #             df_full['cx'] = [spline_x(f) if pd.isna(row['cx']) else row['cx'] for f, row in df_full.iterrows()]
-    #             df_full['cy'] = [spline_y(f) if pd.isna(row['cy']) else row['cy'] for f, row in df_full.iterrows()]
-    #             # Keep original method for original points; fill interpolated with 'YOLO'
-    #             df_full['method'] = df_full['method'].fillna('YOLO')
-    #             smoothing_method = "CubicSpline"
-    #             print(f"Smoothed within span using {smoothing_method} on {num_original} original points ({span_frames - num_original} gaps filled)")
-    #         except Exception as e:
-    #             print(f"CubicSpline fit error: {e}, falling back to linear")
-    #             smoothing_method = "linear"
-    #     else:
-    #         # Fallback: linear interp within span
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear')
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear')
-    #         df_full['method'] = df_full['method'].fillna('YOLO')
-    #         smoothing_method = "linear"
-    #         print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
-
-    #     # No ffill/bfill: Leaves any end gaps as NaN, but since within span and merged, all should be filled if linear/spline works
-    #     df_full = df_full.dropna(subset=['cx', 'cy'])  # Drop any remaining NaN (rare, only if degenerate)
-
-    #     # FIXED: Update ball_detections_df to smoothed within-span DF for detection
-    #     self.ball_detections_df = df_full.copy()
-    #     print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
-
-    #     # Detect pitching and impact (now on pre-smoothed DF within span)
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss            
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # FIXED: Rebuild positions_per_frame: Only within span (None/empty outside [min_frame, max_frame])
-    #     # Reset to full total_frames
-    #     self.positions_per_frame = [None] * total_frames
-    #     # FIXED: Clean loop over iterrows() (no broken comprehension)
-    #     for _, row in self.ball_detections_df.iterrows():
-    #         frame_idx = int(row['frame']) - 1  # 0-based
-    #         if 0 <= frame_idx < total_frames:
-    #             self.positions_per_frame[frame_idx] = [(int(row['cx']), int(row['cy']))]
-
-    #     # Find pitch and impact points (using smoothed DF; handle empty)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty:
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No pitch row found; using fallback")
-    #         self.PITCH_POINT = None
-        
-    #     if not impact_row.empty:
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No impact row found; using fallback")
-    #         self.IMPACT_POINT = None
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories (connects smoothed points within span; skips outside)
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if smoothed points exist and pitching/impact in span
-    #     if len(self.ball_detections_df) < 3 or pitching_frame < min_frame or impact_frame > max_frame:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (on smoothed post positions; extract post from positions_per_frame)
-    #     post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < total_frames and self.positions_per_frame[f-1]]
-    #     temp = []
-    #     prev = 0
-    #     for pos in post_positions:
-    #         if pos:
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: Override original points with spline/SavGol for full smoothness (avoids kinks from noisy detections).
-    #     - In spline evaluation, always use spline(f) at all frames (no 'if pd.isna' preserve); fits smooth curve through noisy originals.
-    #     - SavGol then further smooths the entire sequence without sharp turns near detections.
-    #     - This eliminates sudden curves towards noisy detected points, creating consistent fluid trajectory.
-    #     - Detection uses spline-only (pre-SavGol) for accurate peaks; rendering gets SavGol-smoothed.
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # FIXED: Pre-detection smoothing within detection span (no outside addition)
-    #     original_df = self.ball_detections_df.copy()  # Original detections only
-    #     num_original = len(original_df)
-        
-    #     if num_original < 2:
-    #         return (False, "Too few detections for smoothing")
-
-    #     min_frame = int(original_df['frame'].min())
-    #     max_frame = int(original_df['frame'].max())
-    #     span_frames = max_frame - min_frame + 1
-    #     print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
-
-    #     # Create base df_full for span frames (will fill all within span)
-    #     span_frames_list = list(range(min_frame, max_frame + 1))
-    #     df_full = pd.DataFrame({'frame': span_frames_list})
-
-    #     # Merge original to df_full (NaNs for gaps within span)
-    #     df_full = df_full.merge(original_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
-
-    #     # FIXED: Fit and evaluate CubicSpline on original for smoothing before detection
-    #     if num_original >= 3:
-    #         frames_orig = original_df['frame'].values
-    #         cx_orig = original_df['cx'].values
-    #         cy_orig = original_df['cy'].values
-    #         try:
-    #             spline_x = CubicSpline(frames_orig, cx_orig)
-    #             spline_y = CubicSpline(frames_orig, cy_orig)
-    #             # FIXED: Always evaluate spline at all frames (override originals for smooth curve, no kinks)
-    #             df_full['cx'] = [spline_x(f) for f in df_full['frame']]
-    #             df_full['cy'] = [spline_y(f) for f in df_full['frame']]
-    #             # Set method='YOLO' for all (smoothed)
-    #             df_full['method'] = 'YOLO'
-    #             smoothing_method = "CubicSpline"
-    #             print(f"Smoothed within span using {smoothing_method} on {num_original} original points ({span_frames - num_original} gaps filled)")
-    #         except Exception as e:
-    #             print(f"CubicSpline fit error: {e}, falling back to linear")
-    #             smoothing_method = "linear"
-    #     else:
-    #         # Fallback: linear interp within span
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear')
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear')
-    #         df_full['method'] = df_full['method'].fillna('YOLO')
-    #         smoothing_method = "linear"
-    #         print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
-
-    #     # FIXED: Post-spline SavGol filter to reduce kinks (applied after spline for final smoothness)
-    #     df_for_detection = df_full.copy()  # Spline-only for accurate peak detection
-    #     n_points = len(df_full)
-    #     if n_points >= 5:  # Min for reasonable SavGol
-    #         window_length = min(11, n_points // 2 * 2 + 1)  # Odd, default 11 or adaptive
-    #         polyorder = 2
-    #         try:
-    #             df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
-    #             df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
-    #             print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
-    #         except Exception as e:
-    #             print(f"SavGol filter error: {e}, skipping")
-    #     else:
-    #         print("Skipped SavGol: too few points")
-
-    #     # No ffill/bfill: Leaves any end gaps as NaN, but since within span and merged, all should be filled if linear/spline works
-    #     df_full = df_full.dropna(subset=['cx', 'cy'])  # Drop any remaining NaN (rare, only if degenerate)
-
-    #     # FIXED: Update ball_detections_df to SavGol-smoothed within-span DF
-    #     self.ball_detections_df = df_full.copy()
-    #     print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
-
-    #     # Detect pitching and impact (now on pre-smoothed DF within span)
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss                   
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # FIXED: Rebuild positions_per_frame: Only within span (None/empty outside [min_frame, max_frame])
-    #     # Reset to full total_frames
-    #     self.positions_per_frame = [None] * total_frames
-    #     # FIXED: Clean loop over iterrows() (no broken comprehension)
-    #     for _, row in self.ball_detections_df.iterrows():
-    #         frame_idx = int(row['frame']) - 1  # 0-based
-    #         if 0 <= frame_idx < total_frames:
-    #             self.positions_per_frame[frame_idx] = [(int(row['cx']), int(row['cy']))]
-
-    #     # Find pitch and impact points (using smoothed DF; handle empty)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty:
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No pitch row found; using fallback")
-    #         self.PITCH_POINT = None
-        
-    #     if not impact_row.empty:
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No impact row found; using fallback")
-    #         self.IMPACT_POINT = None
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories (connects SavGol-smoothed points within span; skips outside)
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if smoothed points exist and pitching/impact in span
-    #     if len(self.ball_detections_df) < 3 or pitching_frame < min_frame or impact_frame > max_frame:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (on smoothed post positions; extract post from positions_per_frame)
-    #     post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < total_frames and self.positions_per_frame[f-1]]
-    #     temp = []
-    #     prev = 0
-    #     for pos in post_positions:
-    #         if pos:
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: Ensure full filling in span after smoothing (no missing points between pitching/impact).
-    #     - Added explicit sort_values('frame') after merge for ordered df_full (ensures linear interp/SavGol correct).
-    #     - For spline: Sort original_df before fitting (guards against unsorted collections).
-    #     - Removed unnecessary dropna (all cx/cy filled post-spline/SavGol; no NaNs expected).
-    #     - Added debug print after positions_rebuild: Counts set positions in span, specifically pre/post.
-    #     - Confirms post range (pitching+1 to impact) has all points (e.g., for 35-37, expects 2 points at 36/37).
-    #     - If sparse post (common for short bounce), smoothed fills ensure continuous connections.
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # FIXED: Pre-detection smoothing within detection span (no outside addition)
-    #     original_df = self.ball_detections_df.copy()  # Original detections only
-    #     num_original = len(original_df)
-        
-    #     if num_original < 2:
-    #         return (False, "Too few detections for smoothing")
-
-    #     min_frame = int(original_df['frame'].min())
-    #     max_frame = int(original_df['frame'].max())
-    #     span_frames = max_frame - min_frame + 1
-    #     print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
-
-    #     # Create base df_full for span frames (will fill all within span)
-    #     span_frames_list = list(range(min_frame, max_frame + 1))
-    #     df_full = pd.DataFrame({'frame': span_frames_list})
-
-    #     # Merge original to df_full (NaNs for gaps within span)
-    #     df_full = df_full.merge(original_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
-    #     df_full = df_full.sort_values('frame').reset_index(drop=True)  # FIXED: Ensure ordered for interp/SavGol
-
-    #     # FIXED: Fit and evaluate CubicSpline on original for smoothing before detection
-    #     orig_sorted = original_df.sort_values('frame')  # FIXED: Sort originals for spline x
-    #     if num_original >= 3:
-    #         frames_orig = orig_sorted['frame'].values
-    #         cx_orig = orig_sorted['cx'].values
-    #         cy_orig = orig_sorted['cy'].values
-    #         try:
-    #             spline_x = CubicSpline(frames_orig, cx_orig)
-    #             spline_y = CubicSpline(frames_orig, cy_orig)
-    #             # FIXED: Always evaluate spline at all frames (override originals for smooth curve, no kinks)
-    #             df_full['cx'] = [spline_x(f) for f in df_full['frame']]
-    #             df_full['cy'] = [spline_y(f) for f in df_full['frame']]
-    #             # Set method='YOLO' for all (smoothed)
-    #             df_full['method'] = 'YOLO'
-    #             smoothing_method = "CubicSpline"
-    #             print(f"Smoothed within span using {smoothing_method} on {num_original} original points ({span_frames - num_original} gaps filled)")
-    #         except Exception as e:
-    #             print(f"CubicSpline fit error: {e}, falling back to linear")
-    #             smoothing_method = "linear"
-    #     else:
-    #         # Fallback: linear interp within span (now on sorted)
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear')
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear')
-    #         df_full['method'] = df_full['method'].fillna('YOLO')
-    #         smoothing_method = "linear"
-    #         print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
-
-    #     # FIXED: Post-spline SavGol filter to reduce kinks (applied after spline for final smoothness)
-    #     df_for_detection = df_full.copy()  # Spline-only for accurate peak detection
-    #     n_points = len(df_full)
-    #     if n_points >= 5:  # Min for reasonable SavGol
-    #         window_length = min(11, n_points // 2 * 2 + 1)  # Odd, default 11 or adaptive
-    #         polyorder = 2
-    #         try:
-    #             df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
-    #             df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
-    #             print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
-    #         except Exception as e:
-    #             print(f"SavGol filter error: {e}, skipping")
-    #     else:
-    #         print("Skipped SavGol: too few points")
-
-    #     # FIXED: No dropna (all filled post-smoothing; remove to prevent accidental drops)
-    #     # Verify no NaNs: print(f"NaNs in df_full post-smoothing: cx={df_full['cx'].isna().sum()}, cy={df_full['cy'].isna().sum()}")
-
-    #     # FIXED: Update ball_detections_df to SavGol-smoothed within-span DF
-    #     self.ball_detections_df = df_full.copy()
-    #     print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
-
-    #     # Detect pitching and impact (now on pre-smoothed DF within span)
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss          
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # FIXED: Rebuild positions_per_frame: Only within span (None/empty outside [min_frame, max_frame])
-    #     # Reset to full total_frames
-    #     self.positions_per_frame = [None] * total_frames
-    #     # FIXED: Clean loop over iterrows() (no broken comprehension)
-    #     for _, row in self.ball_detections_df.iterrows():
-    #         frame_idx = int(row['frame']) - 1  # 0-based
-    #         if 0 <= frame_idx < total_frames:
-    #             self.positions_per_frame[frame_idx] = [(int(row['cx']), int(row['cy']))]
-
-    #     # FIXED: Debug print for set positions (check span and post specifically)
-    #     span_positions = [p for p in self.positions_per_frame[min_frame-1 : max_frame] if p is not None]
-    #     print(f"Positions set in span {min_frame}-{max_frame}: {len(span_positions)} / {span_frames}")
-    #     if pitching_frame and impact_frame:
-    #         post_start = pitching_frame  # 1-based
-    #         post_end = impact_frame
-    #         post_count = impact_frame - pitching_frame
-    #         post_set = [p for p in self.positions_per_frame[post_start : post_end] if p is not None]  # 0-based slice post_start-1? Wait, post from pitching+1
-    #         actual_post_set = [p for p in self.positions_per_frame[pitching_frame : impact_frame] if p is not None]  # 0-based: pitching_frame to impact-1, but for points between: +1 to impact
-    #         print(f"Post positions (frames {pitching_frame+1} to {impact_frame}): expected {post_count}, set {len(actual_post_set)}")
-
-    #     # Find pitch and impact points (using smoothed DF; handle empty)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty:
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No pitch row found; using fallback")
-    #         self.PITCH_POINT = None
-        
-    #     if not impact_row.empty:
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No impact row found; using fallback")
-    #         self.IMPACT_POINT = None
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories (connects SavGol-smoothed points within span; skips outside)
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if smoothed points exist and pitching/impact in span
-    #     if len(self.ball_detections_df) < 3 or pitching_frame < min_frame or impact_frame > max_frame:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (on smoothed post positions; extract post from positions_per_frame)
-    #     post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < total_frames and self.positions_per_frame[f-1]]
-    #     temp = []
-    #     prev = 0
-    #     for pos in post_positions:
-    #         if pos:
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: Resolve NaN in linear fallback and spline x-duplicates causing int(NaN) error.
-    #     - For CubicSpline: Drop duplicates in orig_sorted by frame (keep first) to ensure strictly increasing x.
-    #     - For linear fallback: After interpolate, add limited ffill/bfill (1 step) to fill potential end NaNs within span without extrapolation.
-    #     - Before positions_rebuild: Drop any remaining NaN rows (warn if dropped) to prevent int(NaN).
-    #     - Added NaN debug print post-SavGol: Counts/positions of NaN in cx/cy.
-    #     - Ensures all df_full rows have valid cx/cy before iterrows (no crash in int(row['cx'])).
-    #     - For short/early pitching (e.g., frame 1), pre_positions empty OK (no pre trajectory).
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=True)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # FIXED: Pre-detection smoothing within detection span (no outside addition)
-    #     # print(self.ball_detections_df)
-    #     original_df = self.ball_detections_df.copy()  # Original detections only
-    #     num_original = len(original_df)
-        
-    #     if num_original < 2:
-    #         return (False, "Too few detections for smoothing")
-
-    #     min_frame = int(original_df['frame'].min())
-    #     max_frame = int(original_df['frame'].max())
-    #     span_frames = max_frame - min_frame + 1
-    #     print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
-
-    #     # Create base df_full for span frames (will fill all within span)
-    #     span_frames_list = list(range(min_frame, max_frame + 1))
-    #     df_full = pd.DataFrame({'frame': span_frames_list})
-
-    #     # Merge original to df_full (NaNs for gaps within span)
-    #     df_full = df_full.merge(original_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
-    #     df_full = df_full.sort_values('frame').reset_index(drop=True)  # FIXED: Ensure ordered for interp/SavGol
-
-    #     # FIXED: Fit and evaluate CubicSpline on original for smoothing before detection
-    #     orig_sorted = original_df.sort_values('frame').drop_duplicates(subset=['frame'], keep='first')  # FIXED: Drop dups for strict increasing
-    #     num_unique = len(orig_sorted)
-    #     if num_unique >= 3:
-    #         frames_orig = orig_sorted['frame'].values
-    #         cx_orig = orig_sorted['cx'].values
-    #         cy_orig = orig_sorted['cy'].values
-    #         try:
-    #             if len(np.unique(frames_orig)) == len(frames_orig):  # Confirm strict increasing
-    #                 spline_x = CubicSpline(frames_orig, cx_orig)
-    #                 spline_y = CubicSpline(frames_orig, cy_orig)
-    #                 # FIXED: Always evaluate spline at all frames (override originals for smooth curve, no kinks)
-    #                 df_full['cx'] = [spline_x(f) for f in df_full['frame']]
-    #                 df_full['cy'] = [spline_y(f) for f in df_full['frame']]
-    #                 # Set method='YOLO' for all (smoothed)
-    #                 df_full['method'] = 'YOLO'
-    #                 smoothing_method = "CubicSpline"
-    #                 print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
-    #             else:
-    #                 raise ValueError("Frames not strictly increasing after dedup")
-    #         except Exception as e:
-    #             print(f"CubicSpline fit error: {e}, falling back to linear")
-    #             smoothing_method = "linear"
-    #     else:
-    #         # Fallback: linear interp within span (now on sorted)
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear')
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear')
-    #         # FIXED: Limited ffill/bfill to fill end NaNs (1 step, within span; no extrapolation)
-    #         df_full['cx'] = df_full['cx'].ffill(limit=1).bfill(limit=1)
-    #         df_full['cy'] = df_full['cy'].ffill(limit=1).bfill(limit=1)
-    #         df_full['method'] = df_full['method'].fillna('YOLO')
-    #         smoothing_method = "linear"
-    #         print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
-
-    #     # FIXED: Post-spline SavGol filter to reduce kinks (applied after spline for final smoothness)
-    #     df_for_detection = df_full.copy()  # Spline-only for accurate peak detection
-    #     n_points = len(df_full)
-    #     nan_before_savgol = df_full[['cx', 'cy']].isna().sum().sum()
-    #     if nan_before_savgol > 0:
-    #         print(f"Warning: {nan_before_savgol} NaNs before SavGol; filling with linear first")
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
-    #     if n_points >= 5:  # Min for reasonable SavGol
-    #         window_length = min(11, n_points // 2 * 2 + 1)  # Odd, default 11 or adaptive
-    #         polyorder = 2
-    #         try:
-    #             df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
-    #             df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
-    #             print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
-    #         except Exception as e:
-    #             print(f"SavGol filter error: {e}, skipping")
-    #     else:
-    #         print("Skipped SavGol: too few points")
-
-    #     # FIXED: Check and handle remaining NaNs post-SavGol
-    #     nan_after = df_full[['cx', 'cy']].isna().sum().sum()
-    #     if nan_after > 0:
-    #         print(f"Warning: {nan_after} NaNs after SavGol at frames: {df_full[df_full['cx'].isna() | df_full['cy'].isna()]['frame'].tolist()}")
-    #         # Fill last resort: mean of non-NaN
-    #         df_full['cx'] = df_full['cx'].fillna(df_full['cx'].mean())
-    #         df_full['cy'] = df_full['cy'].fillna(df_full['cy'].mean())
-    #     print(f"Final NaNs in df_full: {df_full[['cx', 'cy']].isna().sum().sum()}")
-
-    #     # FIXED: Update ball_detections_df to SavGol-smoothed within-span DF (no dropna, all filled)
-    #     self.ball_detections_df = df_full.copy()
-    #     print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
-
-    #     # Detect pitching and impact (now on pre-smoothed DF within span)
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss             
-    #     if pitching_frame is None or impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # FIXED: Rebuild positions_per_frame: Only within span (None/empty outside [min_frame, max_frame])
-    #     # Reset to full total_frames
-    #     self.positions_per_frame = [None] * total_frames
-    #     dropped_rows = 0
-    #     # FIXED: Clean loop over iterrows() with NaN guard
-    #     for _, row in self.ball_detections_df.iterrows():
-    #         if pd.isna(row['cx']) or pd.isna(row['cy']):
-    #             dropped_rows += 1
-    #             continue  # Skip NaN (should be 0 now)
-    #         frame_idx = int(row['frame']) - 1  # 0-based
-    #         if 0 <= frame_idx < total_frames:
-    #             self.positions_per_frame[frame_idx] = [(int(row['cx']), int(row['cy']))]
-
-    #     if dropped_rows > 0:
-    #         print(f"Warning: Dropped {dropped_rows} rows with NaN in positions rebuild")
-
-    #     # FIXED: Debug print for set positions (check span and post specifically)
-    #     span_positions = [p for p in self.positions_per_frame[min_frame-1 : max_frame] if p is not None]
-    #     print(f"Positions set in span {min_frame}-{max_frame}: {len(span_positions)} / {span_frames}")
-    #     if pitching_frame and impact_frame:
-    #         post_start = pitching_frame  # 1-based, post from pitching+1
-    #         post_count = impact_frame - pitching_frame
-    #         actual_post_set = [p for p in self.positions_per_frame[pitching_frame : impact_frame] if p is not None]  # 0-based slice for frames pitching to impact-1
-    #         print(f"Post positions (frames {pitching_frame+1} to {impact_frame}): expected {post_count}, set {len(actual_post_set)}")
-
-    #     # Find pitch and impact points (using smoothed DF; handle empty/NaN)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty and not pitch_row.iloc[0][['cx', 'cy']].isna().all():
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No valid pitch row found; using fallback")
-    #         self.PITCH_POINT = None
-        
-    #     if not impact_row.empty and not impact_row.iloc[0][['cx', 'cy']].isna().all():
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No valid impact row found; using fallback")
-    #         self.IMPACT_POINT = None
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories (connects SavGol-smoothed points within span; skips outside)
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if smoothed points exist and pitching/impact in span
-    #     if len(self.ball_detections_df) < 3 or pitching_frame < min_frame or impact_frame > max_frame:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (on smoothed post positions; extract post from positions_per_frame)
-    #     post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < total_frames and self.positions_per_frame[f-1]]
-    #     temp = []
-    #     prev = 0
-    #     for pos in post_positions:
-    #         if pos:
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
-
-    # def process_video(self):
-    #     """
-    #     Orchestrates data collection and rendering post-detection.
-    #     FIXED: Track original YOLO frames to control trajectory growth in rendering (no spline plot before next detection reached).
-    #     - After original_df, set self.original_frames = sorted(unique frame list from original detections).
-    #     - Smoothing unchanged (dense positions_per_frame for smooth lines between confirmed originals).
-    #     - Pass self.original_frames to render_video_with_trajectories for filtered growing slices: only include positions up to the last original <= current frame i+1.
-    #     - This ensures trajectory grows/displays only after reaching confirmed YOLO positions (no interpolated ahead of detections).
-    #     - For full post (after impact), draw all smoothed (including interp between originals, as all "reached").
-    #     """
-    #     # First pass: Collect data without drawing
-    #     total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
-    #     if len(self.ball_detections_df) < 3:
-    #         return (False, "Insufficient ball detections")
-
-    #     # FIXED: Validate DETECTED_BOXES before proceeding
-    #     if len(self.DETECTED_BOXES) != 2 or len(self.DETECTED_BOXES[0]) != 4 or len(self.DETECTED_BOXES[1]) != 4:
-    #         print("Warning: Invalid stump detection. DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         return (False, "Stump detection failed")
-
-    #     # FIXED: Pre-detection smoothing within detection span (no outside addition)
-    #     original_df = self.ball_detections_df.copy()  # Original detections only
-    #     num_original = len(original_df)
-        
-    #     if num_original < 2:
-    #         return (False, "Too few detections for smoothing")
-
-    #     min_frame = int(original_df['frame'].min())
-    #     max_frame = int(original_df['frame'].max())
-    #     span_frames = max_frame - min_frame + 1
-    #     print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
-
-    #     # FIXED: Track original frames for rendering control
-    #     self.original_frames = sorted(original_df['frame'].unique().tolist())
-    #     print(f"Original YOLO frames: {self.original_frames}")
-
-    #     # Create base df_full for span frames (will fill all within span)
-    #     span_frames_list = list(range(min_frame, max_frame + 1))
-    #     df_full = pd.DataFrame({'frame': span_frames_list})
-
-    #     # Merge original to df_full (NaNs for gaps within span)
-    #     df_full = df_full.merge(original_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
-    #     df_full = df_full.sort_values('frame').reset_index(drop=True)  # FIXED: Ensure ordered for interp/SavGol
-
-    #     # FIXED: Fit and evaluate CubicSpline on original for smoothing before detection
-    #     orig_sorted = original_df.sort_values('frame').drop_duplicates(subset=['frame'], keep='first')  # FIXED: Drop dups for strict increasing
-    #     num_unique = len(orig_sorted)
-    #     if num_unique >= 3:
-    #         frames_orig = orig_sorted['frame'].values
-    #         cx_orig = orig_sorted['cx'].values
-    #         cy_orig = orig_sorted['cy'].values
-    #         try:
-    #             if len(np.unique(frames_orig)) == len(frames_orig):  # Confirm strict increasing
-    #                 spline_x = CubicSpline(frames_orig, cx_orig)
-    #                 spline_y = CubicSpline(frames_orig, cy_orig)
-    #                 # FIXED: Always evaluate spline at all frames (override originals for smooth curve, no kinks)
-    #                 df_full['cx'] = [spline_x(f) for f in df_full['frame']]
-    #                 df_full['cy'] = [spline_y(f) for f in df_full['frame']]
-    #                 # Set method='YOLO' for all (smoothed)
-    #                 df_full['method'] = 'YOLO'
-    #                 smoothing_method = "CubicSpline"
-    #                 print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
-    #             else:
-    #                 raise ValueError("Frames not strictly increasing after dedup")
-    #         except Exception as e:
-    #             print(f"CubicSpline fit error: {e}, falling back to linear")
-    #             smoothing_method = "linear"
-    #     else:
-    #         # Fallback: linear interp within span (now on sorted)
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear')
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear')
-    #         # FIXED: Limited ffill/bfill to fill end NaNs (1 step, within span; no extrapolation)
-    #         df_full['cx'] = df_full['cx'].ffill(limit=1).bfill(limit=1)
-    #         df_full['cy'] = df_full['cy'].ffill(limit=1).bfill(limit=1)
-    #         df_full['method'] = df_full['method'].fillna('YOLO')
-    #         smoothing_method = "linear"
-    #         print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
-
-    #     # FIXED: Post-spline SavGol filter to reduce kinks (applied after spline for final smoothness)
-    #     df_for_detection = df_full.copy()  # Spline-only for accurate peak detection
-    #     n_points = len(df_full)
-    #     nan_before_savgol = df_full[['cx', 'cy']].isna().sum().sum()
-    #     if nan_before_savgol > 0:
-    #         print(f"Warning: {nan_before_savgol} NaNs before SavGol; filling with linear first")
-    #         df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
-    #         df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
-    #     if n_points >= 5:  # Min for reasonable SavGol
-    #         window_length = min(11, n_points // 2 * 2 + 1)  # Odd, default 11 or adaptive
-    #         polyorder = 2
-    #         try:
-    #             df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
-    #             df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
-    #             print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
-    #         except Exception as e:
-    #             print(f"SavGol filter error: {e}, skipping")
-    #     else:
-    #         print("Skipped SavGol: too few points")
-
-    #     # FIXED: Check and handle remaining NaNs post-SavGol
-    #     nan_after = df_full[['cx', 'cy']].isna().sum().sum()
-    #     if nan_after > 0:
-    #         print(f"Warning: {nan_after} NaNs after SavGol at frames: {df_full[df_full['cx'].isna() | df_full['cy'].isna()]['frame'].tolist()}")
-    #         # Fill last resort: mean of non-NaN
-    #         df_full['cx'] = df_full['cx'].fillna(df_full['cx'].mean())
-    #         df_full['cy'] = df_full['cy'].fillna(df_full['cy'].mean())
-    #     print(f"Final NaNs in df_full: {df_full[['cx', 'cy']].isna().sum().sum()}")
-
-    #     # FIXED: Update ball_detections_df to SavGol-smoothed within-span DF (no dropna, all filled)
-    #     self.ball_detections_df = df_full.copy()
-    #     print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
-
-    #     # Detect pitching and impact (now on pre-smoothed DF within span)
-    #     detection_result = detect_pitch_and_impact(
-    #         self.ball_detections_df, 
-    #         min_decrease_frames=1, 
-    #         vel_win=5, 
-    #         prom_mult=1.0, 
-    #         scale_method='mad',
-    #         use_second_candidate=False  # Adjust as needed
-    #     )
-        
-    #     pitching_frame = detection_result['pitching_frame']
-    #     impact_frame = detection_result['impact_frame']
-    #     is_full_toss = detection_result['is_full_toss']
-    #     dynamic_threshold = detection_result['dynamic_threshold']
-    #     self.PITCH_FRAME = pitching_frame
-    #     self.IMPACT_FRAME = impact_frame
-    #     self.HITTING_FRAME = impact_frame + 1 if impact_frame else 0
-    #     self.FULL_TOSS_FLAG = is_full_toss
-    #     print("Here")           
-    #     if pitching_frame is None and impact_frame is None:
-    #         return (False, "Pitching or impact not detected")
-        
-    #     print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
-
-    #     # FIXED: Rebuild positions_per_frame: Only within span (None/empty outside [min_frame, max_frame])
-    #     # Reset to full total_frames
-    #     self.positions_per_frame = [None] * total_frames
-    #     dropped_rows = 0
-    #     # FIXED: Clean loop over iterrows() with NaN guard
-    #     for _, row in self.ball_detections_df.iterrows():
-    #         if pd.isna(row['cx']) or pd.isna(row['cy']):
-    #             dropped_rows += 1
-    #             continue  # Skip NaN (should be 0 now)
-    #         frame_idx = int(row['frame']) - 1  # 0-based
-    #         if 0 <= frame_idx < total_frames:
-    #             self.positions_per_frame[frame_idx] = [(int(row['cx']), int(row['cy']))]
-
-    #     if dropped_rows > 0:
-    #         print(f"Warning: Dropped {dropped_rows} rows with NaN in positions rebuild")
-
-    #     # FIXED: Debug print for set positions (check span and post specifically)
-    #     span_positions = [p for p in self.positions_per_frame[min_frame-1 : max_frame] if p is not None]
-    #     print(f"Positions set in span {min_frame}-{max_frame}: {len(span_positions)} / {span_frames}")
-    #     if pitching_frame and impact_frame:
-    #         post_start = pitching_frame  # 1-based, post from pitching+1
-    #         post_count = impact_frame - pitching_frame
-    #         actual_post_set = [p for p in self.positions_per_frame[pitching_frame : impact_frame] if p is not None]  # 0-based slice for frames pitching to impact-1
-    #         print(f"Post positions (frames {pitching_frame+1} to {impact_frame}): expected {post_count}, set {len(actual_post_set)}")
-
-    #     # Find pitch and impact points (using smoothed DF; handle empty/NaN)
-    #     pitch_row = self.ball_detections_df[self.ball_detections_df['frame'] == pitching_frame]
-    #     impact_row = self.ball_detections_df[self.ball_detections_df['frame'] == impact_frame]
-        
-    #     if not pitch_row.empty and not pitch_row.iloc[0][['cx', 'cy']].isna().all():
-    #         self.PITCH_POINT = (int(pitch_row.iloc[0]['cx']), int(pitch_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No valid pitch row found; using fallback")
-    #         self.PITCH_POINT = None
-        
-    #     if not impact_row.empty and not impact_row.iloc[0][['cx', 'cy']].isna().all():
-    #         self.IMPACT_POINT = (int(impact_row.iloc[0]['cx']), int(impact_row.iloc[0]['cy']))
-    #     else:
-    #         print("Warning: No valid impact row found; using fallback")
-    #         self.IMPACT_POINT = None
-
-    #     # Compute y_limit for extension
-    #     y_limit = None
-    #     if self.PITCH_POINT and self.DETECTED_BOXES:
-    #         _, y_limit = self.prediction_extention_point(self.DETECTED_BOXES, self.frames[-1].copy(), self.PITCH_POINT)
-    #         print("Computed y_limit:", y_limit)
-
-    #     # Second pass: Render with trajectories (connects smoothed points within span; skips outside, controlled by originals)
-    #     self.render_video_with_trajectories(pitching_frame, impact_frame, y_limit)
-
-    #     # FIXED: Success if smoothed points exist and pitching/impact in span
-    #     if len(self.ball_detections_df) < 3 or pitching_frame < min_frame or impact_frame > max_frame:
-    #         return (False, "Pitch Bounce or post trajectory not detected")
-
-    #     # Compute temp for seaming deviation (on smoothed post positions; extract post from positions_per_frame)
-    #     post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < total_frames and self.positions_per_frame[f-1]]
-    #     temp = []
-    #     prev = 0
-    #     for pos in post_positions:
-    #         if pos:
-    #             curr_x = pos[0][0]
-    #             if prev != 0:
-    #                 temp.append(abs(prev - curr_x))
-    #             prev = curr_x
-    #     print("temp", temp)
-
-    #     return (True, "successfully done")
     def process_video(self):
         """
         Orchestrates data collection and rendering post-detection.
@@ -2847,8 +936,8 @@ class LBWDetectionModel:
         - HITTING_FRAME=impact_frame +1; FULL_TOSS_FLAG=True.
         """
         # First pass: Collect data without drawing
-        total_frames = self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
-
+        self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
+        print(f"Total frames processed: {self.total_frames}")
         if len(self.ball_detections_df) < 3:
             return (False, "Insufficient ball detections")
 
@@ -2864,14 +953,14 @@ class LBWDetectionModel:
         if num_original < 2:
             return (False, "Too few detections for smoothing")
         # Integrate outlier removal here
-        # original_df, outliers_removed = remove_outliers_hybrid(original_df)
-        # num_outliers = outliers_removed.sum()
-        # print(f"Removed {num_outliers} outliers using hybrid method")
-        # num_original -= num_outliers  # Update count after removal
-        # min_frame = int(original_df['frame'].min())
-        # max_frame = int(original_df['frame'].max())
-        # span_frames = max_frame - min_frame + 1
-        # print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points after outlier removal)")
+        original_df, outliers_removed = remove_outliers_hybrid(original_df)
+        num_outliers = outliers_removed.sum()
+        print(f"Removed {num_outliers} outliers using hybrid method")
+        num_original -= num_outliers  # Update count after removal
+        min_frame = int(original_df['frame'].min())
+        max_frame = int(original_df['frame'].max())
+        span_frames = max_frame - min_frame + 1
+        print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points after outlier removal)")
 
         min_frame = int(original_df['frame'].min())
         max_frame = int(original_df['frame'].max())
@@ -2983,7 +1072,7 @@ class LBWDetectionModel:
 
         # FIXED: Rebuild positions_per_frame: Only within span (None/empty outside [min_frame, max_frame])
         # Reset to full total_frames
-        self.positions_per_frame = [None] * total_frames
+        self.positions_per_frame = [None] * self.total_frames
         dropped_rows = 0
         # FIXED: Clean loop over iterrows() with NaN guard
         for _, row in self.ball_detections_df.iterrows():
@@ -2991,7 +1080,7 @@ class LBWDetectionModel:
                 dropped_rows += 1
                 continue  # Skip NaN (should be 0 now)
             frame_idx = int(row['frame']) - 1  # 0-based
-            if 0 <= frame_idx < total_frames:
+            if 0 <= frame_idx < self.total_frames:
                 self.positions_per_frame[frame_idx] = [(int(row['cx']), int(row['cy']))]
 
         if dropped_rows > 0:
@@ -3056,7 +1145,7 @@ class LBWDetectionModel:
         # FIXED: Compute temp for seaming deviation (skip for full toss or no post)
         temp = []
         if not is_full_toss and pitching_frame and impact_frame:
-            post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < total_frames and self.positions_per_frame[f-1]]
+            post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < self.total_frames and self.positions_per_frame[f-1]]
             prev = 0
             for pos in post_positions:
                 if pos:
@@ -3071,9 +1160,7 @@ class LBWDetectionModel:
         print("Seaming:", self.seaming)
 
         return (True, "successfully done")
-    # ... (other functions unchanged)
 
-    # ... (rest of methods unchanged except fixes below)
     def remove_extra_detections(self, object_positions):
         object_positions.reverse()
         prev = float('inf')
@@ -3085,34 +1172,6 @@ class LBWDetectionModel:
         object_positions.reverse()
         return object_positions
 
-    # def prediction_extention_point(self, detected_boxes, Image, Pitchpoint):
-    #     # FIXED: Validate input
-    #     if len(detected_boxes) < 2 or len(detected_boxes[0]) != 4 or len(detected_boxes[1]) != 4:
-    #         print("Invalid detected_boxes for prediction:", detected_boxes)
-    #         return Image, None  # No extension
-
-    #     # Determine batting and bowling stumps
-    #     batting_stump = min(detected_boxes, key=lambda stump: stump[1])
-    #     bowling_stump = max(detected_boxes, key=lambda stump: stump[1])
-
-    #     # Calculate the portion (original logic)
-    #     distance_between_stumps = bowling_stump[1] - batting_stump[2]
-    #     portion_12_42 = int(distance_between_stumps)  # As in code
-    #     y_coordinate_12_42 = batting_stump[1] + portion_12_42
-        
-    #     # Percentage calculation
-    #     ball_pitch_Y_value = Pitchpoint[1]
-    #     batting_stump_bottom = batting_stump[3]
-    #     if y_coordinate_12_42 == batting_stump_bottom:  # Avoid div/0
-    #         return Image, batting_stump_bottom
-    #     percentage = ((ball_pitch_Y_value - batting_stump_bottom) / (y_coordinate_12_42 - batting_stump_bottom)) * 100
-
-    #     batting_stump_top = batting_stump[1]
-    #     range_top_bottom = batting_stump_bottom - batting_stump_top
-    #     y_value_from_bottom = int(batting_stump_bottom - (percentage / 100) * range_top_bottom)
-
-    #     print("y_value_from_bottom:", y_value_from_bottom)
-    #     return Image, y_value_from_bottom
     def prediction_extention_point(self, detected_boxes, Image, Pitchpoint):
         """
         FIXED: Refined logic for y_limit calculation in LBW projection.
@@ -3349,65 +1408,14 @@ class LBWDetectionModel:
         else:
             self.HITTING_RESULT = None
         
-        # # Define font and styling attributes
-        # font = cv2.FONT_HERSHEY_SIMPLEX
-        # font_scale = 0.8
-        # font_thickness = 2
-        # colors = {
-        #     "header_bg": (0, 0, 0),
-        #     "text": (255, 255, 255),
-        #     "border": (200, 200, 200),
-        #     "result_bg_red": (0, 0, 255),
-        #     "result_bg_green": (0, 255, 0),
-        # }
-        # line_type = cv2.LINE_AA
-
-        # texts = [
-        #     ("WICKETS", hitting_text, hitting_text == "HITTING"),
-        #     ("IMPACT", impact_text, impact >= 0),
-        #     ("PITCHING", pitching_text, pitching == "INLINE" or pitching == "OUTSIDE OFF"),
-        # ]
-
-        # if self.RESULT_FRAME is None:
-        #     print("No RESULT_FRAME available")
-        #     return
-
-        # x_offset, y_offset = 20, 50
-        # box_width, box_height = 220, 50
-        # spacing = 10
-
-        # def draw_box_with_text(frame, top_left, width, height, bg_color, text, text_color):
-        #     text = str(text)
-        #     bottom_right = (top_left[0] + width, top_left[1] + height)
-        #     cv2.rectangle(frame, top_left, bottom_right, colors["border"], thickness=2)
-        #     cv2.rectangle(frame, (top_left[0] + 2, top_left[1] + 2), 
-        #                   (bottom_right[0] - 2, bottom_right[1] - 2), bg_color, thickness=-1)
-            
-        #     text_size, _ = cv2.getTextSize(text, font, font_scale, font_thickness)
-        #     text_x = top_left[0] + (width - text_size[0]) // 2
-        #     text_y = top_left[1] + (height + text_size[1]) // 2
-        #     cv2.putText(frame, text, (text_x, text_y), font, font_scale, text_color, font_thickness, line_type)
-
-        # for header, result, success in texts:
-        #     result_bg_color = colors["result_bg_red"] if success else colors["result_bg_green"]
-            
-        #     draw_box_with_text(self.RESULT_FRAME, (x_offset, y_offset), box_width, box_height, colors["header_bg"], header, colors["text"])
-        #     draw_box_with_text(self.RESULT_FRAME, (x_offset, y_offset + box_height), box_width, box_height, result_bg_color, result, colors["text"])
-            
-        #     y_offset += 2 * box_height + spacing
-
-        # cv2.imwrite(self.output_image_path, self.RESULT_FRAME)
-
-    def get_result(self, input_video_path, stump_img_path,output_dir, righty = True):
+    def get_result(self, input_video_path, stump_img_path, output_dir, righty = True):
         try:
             self.input_video_path = input_video_path
+            print("Input video path:", self.input_video_path)
             self.stump_img_path = stump_img_path
-            self.output_video_path = os.path.join(
-    output_dir,
-    "intermediate_output_" + os.path.basename(self.input_video_path)
-)
-            # self.output_video_path = "intermediate_output_" + os.path.basename(self.input_video_path)
-            print("Output video will be saved to:", self.output_video_path)
+            self.output_dir = output_dir
+            self.output_video_path = os.path.join(self.output_dir,"intermediate_output_" + os.path.basename(self.input_video_path))
+            print("Intermediate Output video will be saved to:", self.output_video_path)
             
             if not os.path.exists(self.stump_img_path):
                 raise FileNotFoundError("Stump image file does not exist. Check the path.")
@@ -3456,25 +1464,7 @@ class LBWDetectionModel:
                 return self.oops_message_img
 
             self.draw_result(righty)
-
-            # Make sure we have ball detection data
-            # if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:  # This code is added to generate the csv file 
-            #     os.makedirs("output", exist_ok=True)
-
-            #     # Keep only required columns
-            #     df_export = self.ball_detections_df[['frame', 'cx', 'cy']].copy()
-            #     df_export['predicted'] = 0  # Add a constant 0 column
-
-            #     csv_path = os.path.join("output", "predictions_labelled.csv")
-            #     df_export.to_csv(csv_path, index=False)
-
-            #     print(f"\n✅ CSV successfully saved at: {csv_path}")
-            #     print(df_export.head())
-
-            # else:
-            #     print("⚠️ No ball detections found — CSV not created.")
-            # Assume this runs inside your LBWDetectionModel or post-processing function
-            
+          
             if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
                 os.makedirs("output", exist_ok=True)
 
@@ -3559,40 +1549,14 @@ class LBWDetectionModel:
                 else:
                     print("⚠️ No valid points after filtering!")
 
-                # csv_path = os.path.join("output", "final_trajectory.csv")
-                # df_export.to_csv(csv_path, index=False)
-                # print(f"✅ CSV saved → {csv_path}")
-                # print(df_export.tail(10))
-
-                # Save final points
                 self.FINAL_TRAJECTORY_POINTS = df_export
 
-                # --- ✅ Export result_output.json ---
-                # try:
-                #     from utils.json_exporter import save_results_to_json
-
-                #     result_tuple = (
-                #         self.output_image_path,
-                #         self.output_video_path,
-                #         self.PITCH_FRAME,
-                #         self.IMPACT_FRAME,
-                #         self.HITTING_FRAME,
-                #         self.FULL_TOSS_FLAG,
-                #         self.seaming,
-                #         self.PITCHING_RESULT,
-                #         self.IMPACT_RESULT,
-                #         self.HITTING_RESULT
-                #     )
-
-                #     save_results_to_json(result_tuple, output_json_path=json_path)
-                # except Exception as e:
-                #     print(f"⚠️ JSON export failed: {e}")
 
             else:
                 print("⚠️ No ball detections found — CSV not created.")
 
 
-            return (
+            return self.input_video_path,self.stump_img_path,(
                 self.output_image_path,
                 self.output_video_path,
                 self.PITCH_FRAME,

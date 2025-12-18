@@ -3,6 +3,8 @@ import cv2
 from dotenv import load_dotenv
 from utils.LBWDetection import LBWDetectionModel
 from utils.Drs_main import generate_trajectory_video_to_memory, process_drs_decision
+from datetime import datetime
+
 
 def run_drs_pipeline(
     input_video_path: str,
@@ -25,14 +27,19 @@ def run_drs_pipeline(
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     # ✅ NOW create run-specific folder
-    from datetime import datetime
-    timestamp = datetime.now().strftime("%d-%m_%H-%M-%S")
-    folder_name = f"{MODEL_VERSION}_{timestamp}"
+    
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    folder_name = f"{timestamp}_{MODEL_VERSION}"
 
     output_dir = os.path.join(OUTPUT_DIR, folder_name)
     os.makedirs(output_dir, exist_ok=True)
 
     print("📂 Output directory:", output_dir)
+
+    # TRACKNET_V3_SCRIPT = os.path.join("utils", "track_net_v3", "Tracknetv3.py")
+    # TRACKNET_MODEL = os.path.join("AI_models", "TrackNet_best.pt")
+    # TRACKNET_MODEL_inpaint = os.path.join("AI_models", "InpaintNet_best.pt")
+    # os.makedirs(OUTPUT_DIR, exist_ok=True)
     # -----------------------------
     # STEP 0: FIX STUMP IMAGE SIZE
     # -----------------------------
@@ -51,28 +58,28 @@ def run_drs_pipeline(
     # -----------------------------
     # STEP 1: TRACKNET V3 EXECUTION
     # -----------------------------
-    tracknet_csv_path = None
+    # tracknet_csv_path = None
 
-    if MODEL_VERSION == "v3":
-        print("🚀 Running TrackNet V3 to generate CSV...")
+    # if MODEL_VERSION == "v3":
+    #     print("🚀 Running TrackNet V3 to generate CSV...")
 
-        video_base = os.path.splitext(os.path.basename(input_video_path))[0]
-        tracknet_csv_path = os.path.join(OUTPUT_DIR, f"{video_base}_ball.csv")
+    #     video_base = os.path.splitext(os.path.basename(input_video_path))[0]
+    #     tracknet_csv_path = os.path.join(OUTPUT_DIR, f"{video_base}_ball.csv")
 
-        # Run the actual TrackNetV3 script
+    #     # Run the actual TrackNetV3 script
        
-        cmd = f'python "{TRACKNET_V3_SCRIPT}" --video "{input_video_path}" --tracknet "{TRACKNET_MODEL}" --inpaint {TRACKNET_MODEL_inpaint} --output_dir "{OUTPUT_DIR}"'
+    #     cmd = f'python "{TRACKNET_V3_SCRIPT}" --video "{input_video_path}" --tracknet "{TRACKNET_MODEL}" --inpaint {TRACKNET_MODEL_inpaint} --output_dir "{OUTPUT_DIR}"'
 
-        print("▶ Running:", cmd)
-        os.system(cmd)
+    #     print("▶ Running:", cmd)
+    #     os.system(cmd)
 
-        # Check if CSV generated
-        if not os.path.exists(tracknet_csv_path):
-            raise FileNotFoundError(
-                f"❌ TrackNet V3 FAILED to generate CSV at {tracknet_csv_path}"
-            )
+    #     # Check if CSV generated
+    #     if not os.path.exists(tracknet_csv_path):
+    #         raise FileNotFoundError(
+    #             f"❌ TrackNet V3 FAILED to generate CSV at {tracknet_csv_path}"
+    #         )
 
-        print(f"✅ TrackNetV3 CSV Created: {tracknet_csv_path}")
+    #     print(f"✅ TrackNetV3 CSV Created: {tracknet_csv_path}")
 
     # -----------------------------
     # STEP 2: RUN LBW DETECTION
@@ -81,18 +88,20 @@ def run_drs_pipeline(
 
     lbw_model = LBWDetectionModel()
 
-    if MODEL_VERSION == "v3":
-        lbw_model.use_tracknet_csv = True
-        lbw_model.tracknet_csv_path = tracknet_csv_path
-    else:
-        lbw_model.use_tracknet_csv = False
+    # if MODEL_VERSION == "v3":
+    #     lbw_model.use_tracknet_csv = True
+    #     lbw_model.tracknet_csv_path = tracknet_csv_path
+    # else:
+    #     lbw_model.use_tracknet_csv = False
 
-    result = lbw_model.get_result(
+    new_video,new_stump_image,result = lbw_model.get_result(
         input_video_path=input_video_path,
         stump_img_path=stump_img_path,
         righty=batsman_side,
         output_dir=output_dir 
     )
+    input_video_path=new_video
+    stump_img_path=new_stump_image
 
     print("✅ LBW Detection Completed")
 
@@ -115,7 +124,8 @@ def run_drs_pipeline(
     final_video = process_drs_decision(
         result, temp_video_path, og_video_path,
         decision=umpiresCall,
-        review=reviewer
+        review=reviewer,
+        output_dir=output_dir
     )
 
     print(f"🏁 FINAL VIDEO: {final_video}")

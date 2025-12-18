@@ -14,3 +14,4 @@ Pillow
 requests
 parse
 tensorflow
+statsmodels
