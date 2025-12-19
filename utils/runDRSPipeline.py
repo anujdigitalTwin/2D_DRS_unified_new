@@ -9,8 +9,6 @@ from contextlib import redirect_stdout, redirect_stderr
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
-
-
 # with open(log_file, "w") as f, redirect_stdout(f), redirect_stderr(f):
 
 def drs_pipeline(
@@ -102,9 +100,20 @@ def run_drs_pipeline(
     stump_img_path: str,
     batsman_side: bool = True,
     umpiresCall: int = 0,
-    reviewer: int = 0
+    reviewer: int = 0,
+    return_all: bool = False
 ):
-
+    """
+    Run DRS pipeline for one or all models.
+    
+    Args:
+        return_all: If True, returns dict with all model results. 
+                   If False, returns best video based on detection percentage.
+    
+    Returns:
+        If return_all=False: best_video_path (str)
+        If return_all=True: dict with model_name -> (video_path, percentDetection)
+    """
     if not os.path.isfile(input_video_path):
         raise FileNotFoundError(f"Input video file not found: {input_video_path}")
     if not os.path.isfile(stump_img_path):
@@ -114,15 +123,18 @@ def run_drs_pipeline(
     MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
     print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
 
-    if MODEL_VERSION == 'all':
-        # Run all models
-        model_versions = ['yolo', 'v2', 'v3']
+    if MODEL_VERSION == 'all' or return_all:
+        model_versions = ['v2']
     else:
         model_versions = [MODEL_VERSION]
-    p = -float('inf')
+    
+    results_dict = {}
+    best_video = None
+    best_percentage = -float('inf')
+    
     for model_version in model_versions:
         print(f"🚀 Running DRS Pipeline with model: {model_version}")
-        final_video,percentDetection = drs_pipeline(
+        final_video, percentDetection = drs_pipeline(
             input_video_path=input_video_path,
             stump_img_path=stump_img_path,
             batsman_side=batsman_side,
@@ -131,8 +143,14 @@ def run_drs_pipeline(
             model_version=model_version
         )
         print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
-        if percentDetection>p:
-            best_video=final_video
-            p=percentDetection
-
-    return best_video
+        results_dict[model_version] = (final_video, percentDetection)
+        
+        # Track best model
+        if percentDetection > best_percentage:
+            best_video = final_video
+            best_percentage = percentDetection
+    
+    if return_all:
+        return results_dict
+    else:
+        return best_video

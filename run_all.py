@@ -1,6 +1,7 @@
 import os
 import re
 import sys
+import json
 import datetime
 from contextlib import redirect_stdout, redirect_stderr
 from utils.runDRSPipeline import run_drs_pipeline
@@ -8,7 +9,8 @@ from utils.runDRSPipeline import run_drs_pipeline
 
 # -------- Configuration --------
 INPUT_DIR = "input"
-OUTPUT_BASE_DIR = "output"
+OUTPUT_BASE_DIR = "output_all"
+TEST_ALL_MODELS = True  # Set to True to test all models, False for single model
 # --------------------------------
 
 
@@ -20,13 +22,13 @@ def get_pairs(input_dir):
 
     for f in os.listdir(input_dir):
         path = os.path.join(input_dir, f)
-        match = re.match(r"(\d{1,3})\.(mp4|jpg)$", f, re.IGNORECASE)
+        match = re.match(r"(\d{1,3})\.(mp4|jpg|jpeg|png)$", f, re.IGNORECASE)
         if not match:
             continue
         num, ext = match.groups()
         if ext.lower() == "mp4":
             videos[num] = path
-        elif ext.lower() == "jpg":
+        elif ext.lower() in ['jpg', 'jpeg','png']:
             images[num] = path
 
     pairs = []
@@ -44,6 +46,7 @@ def process_pair(video_path, image_path, num, output_dir):
     pair_output_dir = os.path.join(output_dir, f"case_{num}")
     os.makedirs(pair_output_dir, exist_ok=True)
     log_file_path = os.path.join(pair_output_dir, f"case_{num}.log")
+    metadata_file = os.path.join(pair_output_dir, "metadata.json")
 
     try:
         with open(log_file_path, "w", buffering=1, encoding="utf-8") as log_file, \
@@ -60,22 +63,53 @@ def process_pair(video_path, image_path, num, output_dir):
                 print(f"[error] Image not found: {image_path}")
                 return None
 
-            output_video_path = run_drs_pipeline(
+            # Get results from all models or best model
+            results = run_drs_pipeline(
                 input_video_path=video_path,
                 stump_img_path=image_path,
                 batsman_side=True,
                 umpiresCall=0,
-                reviewer=1
+                reviewer=1,
+                return_all=TEST_ALL_MODELS
             )
 
-            if output_video_path and os.path.exists(output_video_path):
-                new_output_path = os.path.join(pair_output_dir, os.path.basename(output_video_path))
-                os.replace(output_video_path, new_output_path)
-                print(f"[done] Output video saved to: {new_output_path}")
-                return new_output_path
+            # Handle results based on return_all flag
+            if TEST_ALL_MODELS:
+                # results is a dict: {model_name: (video_path, percentDetection)}
+                metadata = {}
+                for model_name, (video_file, percent) in results.items():
+                    if video_file and os.path.exists(video_file):
+                        new_output_path = os.path.join(pair_output_dir, f"output_{model_name}.mp4")
+                        os.replace(video_file, new_output_path)
+                        print(f"[done] {model_name} output saved to: {new_output_path}")
+                        metadata[model_name] = {
+                            "video": f"output_{model_name}.mp4",
+                            "detection_percent": float(percent)
+                        }
+                    else:
+                        print(f"[warn] Output not found for model {model_name}")
+                        metadata[model_name] = {
+                            "video": None,
+                            "detection_percent": None,
+                            "error": "Output not found"
+                        }
+                
+                # Save metadata
+                with open(metadata_file, "w", encoding="utf-8") as mf:
+                    json.dump(metadata, mf, indent=2)
+                print(f"[info] Metadata saved to: {metadata_file}")
+                return metadata
             else:
-                print(f"[warn] Output not found or empty for case {num}")
-                return None
+                # results is a single video path (best model)
+                best_video_path = results
+                if best_video_path and os.path.exists(best_video_path):
+                    new_output_path = os.path.join(pair_output_dir, os.path.basename(best_video_path))
+                    os.replace(best_video_path, new_output_path)
+                    print(f"[done] Output video saved to: {new_output_path}")
+                    return new_output_path
+                else:
+                    print(f"[warn] Output not found or empty for case {num}")
+                    return None
 
     except Exception as e:
         # Ensure even the error append is UTF-8 encoded
