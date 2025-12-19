@@ -1,10 +1,11 @@
 import os
-from flask import Flask, render_template_string, request, url_for, send_from_directory
+import json
+from flask import Flask, render_template_string, request, url_for, send_from_directory, jsonify
 
 # ---- Setup ----
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 INPUT_DIR = os.path.join(BASE_DIR, "input")
-OUTPUTS_DIR = os.path.join(BASE_DIR, "output")
+OUTPUTS_DIR = os.path.join(BASE_DIR, "output_all")
 
 app = Flask(__name__)
 
@@ -92,16 +93,54 @@ HTML_TEMPLATE = r"""<!doctype html>
       max-width: 45%;
     }
 
+    .model-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+
+    .model-box {
+      background: white;
+      border-radius: 8px;
+      padding: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+
+    .model-header {
+      background: #333;
+      color: white;
+      padding: 8px;
+      border-radius: 4px;
+      margin-bottom: 10px;
+      font-weight: bold;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .model-header .model-name {
+      font-size: 1.1em;
+      text-transform: uppercase;
+    }
+
+    .model-header .detection-percent {
+      font-size: 0.9em;
+      background: #0078ff;
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+
     .video-label {
       margin: 6px 0;
       font-weight: bold;
     }
 
-    /* --- Consistent Video Height (70% of window) --- */
+    /* --- Consistent Video Height --- */
     video {
       width: 100%;
-      height: 80vh; /* 70% of viewport height */
-      object-fit: contain; /* maintain aspect ratio */
+      height: 50vh;
+      object-fit: contain;
       border-radius: 8px;
       background: #000;
       box-shadow: 0 2px 8px rgba(0,0,0,0.3);
@@ -121,12 +160,28 @@ HTML_TEMPLATE = r"""<!doctype html>
       font-family: monospace;
     }
 
+    .input-video-section {
+      margin-bottom: 30px;
+    }
+
+    .section-title {
+      font-size: 1.2em;
+      font-weight: bold;
+      color: #333;
+      margin: 20px 0 10px 0;
+      border-bottom: 2px solid #0078ff;
+      padding-bottom: 5px;
+    }
+
     @media (max-width: 768px) {
       .video-box {
         max-width: 100%;
       }
+      .model-grid {
+        grid-template-columns: 1fr;
+      }
       video {
-        height: 50vh; /* smaller on mobile */
+        height: 40vh;
       }
     }
   </style>
@@ -173,32 +228,62 @@ HTML_TEMPLATE = r"""<!doctype html>
 
   <div class="container">
     {% if selected_run %}
-      <div class="video-pair">
-        {% if current_case['input_video'] %}
-        <div class="video-box">
-          <video controls autoplay muted playsinline>
-            <source src="{{ url_for('serve_file', path=current_case['input_video']) }}" type="video/mp4">
-          </video>
+      <!-- Input Video Section -->
+      {% if current_case['input_video'] %}
+      <div class="input-video-section">
+        <div class="section-title">Input Video</div>
+        <div class="video-pair">
+          <div class="video-box">
+            <video controls autoplay muted loop playsinline>
+              <source src="{{ url_for('serve_file', path=current_case['input_video']) }}" type="video/mp4">
+            </video>
+          </div>
         </div>
-        {% endif %}
-        
-        {% if current_case['output_video'] %}
-        <div class="video-box">
-          <video controls autoplay muted playsinline>
-            <source src="{{ url_for('serve_file', path=current_case['output_video']) }}" type="video/mp4">
-          </video>
-        </div>
-        {% endif %}
       </div>
+      {% endif %}
+
+      <!-- Model Outputs (Side-by-Side) -->
+      {% if current_case['model_outputs'] %}
+      <div class="section-title">Model Comparisons</div>
+      <div class="model-grid">
+        {% for model_name, model_data in current_case['model_outputs'].items() %}
+        <div class="model-box">
+          <div class="model-header">
+            <span class="model-name">{{ model_name }}</span>
+            {% if model_data['detection_percent'] != None %}
+            <span class="detection-percent">{{ "%.1f"|format(model_data['detection_percent']) }}%</span>
+            {% else %}
+            <span class="detection-percent">N/A</span>
+            {% endif %}
+          </div>
+          {% if model_data['video'] %}
+          <video controls autoplay muted loop playsinline>
+            <source src="{{ url_for('serve_file', path=model_data['video_path']) }}" type="video/mp4">
+          </video>
+          {% else %}
+          <div style="background: #ddd; padding: 20px; border-radius: 4px; text-align: center;">
+            ⚠️ Video not available
+            {% if model_data['error'] %}
+            <br><small>{{ model_data['error'] }}</small>
+            {% endif %}
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
 
       {% if current_case['log_file'] %}
-      <div class="logs">{{ current_case['log_content'] }}</div>
+      <div style="margin-top: 30px;">
+        <div class="section-title">Logs</div>
+        <div class="logs">{{ current_case['log_content'] }}</div>
+      </div>
       {% endif %}
     {% endif %}
   </div>
 
   <script>
-    // Ensure both videos auto-play when the page loads
+    // Ensure all videos can autoplay when the page loads
     window.addEventListener('load', () => {
       document.querySelectorAll('video').forEach(v => {
         v.play().catch(err => console.warn('Autoplay blocked:', err));
@@ -226,7 +311,7 @@ def index():
     if not selected_run:
         return "<h3>No runs found in outputs folder.</h3>"
 
-    return show_case(selected_run, "001")
+    return show_case(selected_run, "1")
 
 
 @app.route("/run/<run_folder>/<case_num>")
@@ -241,16 +326,57 @@ def show_case(run_folder, case_num):
 
     case_dir = os.path.join(run_path, f"case_{case_num}")
     log_file = os.path.join(case_dir, f"case_{case_num}.log")
+    metadata_file = os.path.join(case_dir, "metadata.json")
 
     # Determine next and previous cases
     idx = cases.index(case_num) if case_num in cases else 0
     prev_case = cases[idx - 1] if idx > 0 else None
     next_case = cases[idx + 1] if idx < len(cases) - 1 else None
 
-    # Find matching videos
+    # Find matching input video
     input_video = os.path.join("input", f"{case_num}.mp4")
-    output_videos = [f for f in os.listdir(case_dir) if f.endswith(".mp4")]
-    output_video = os.path.join(run_path, f"case_{case_num}", output_videos[0]) if output_videos else None
+    
+    # Find output videos and metadata
+    model_outputs = {}
+    if os.path.exists(metadata_file):
+        # Metadata exists - read it for all models
+        with open(metadata_file, "r", encoding="utf-8") as mf:
+            metadata = json.load(mf)
+        
+        for model_name, model_data in metadata.items():
+            video_filename = model_data.get("video")
+            if video_filename:
+                video_path = os.path.join(run_path, f"case_{case_num}", video_filename)
+                if os.path.exists(video_path):
+                    model_outputs[model_name] = {
+                        "video": video_filename,
+                        "video_path": os.path.join("output_all", run_folder, f"case_{case_num}", video_filename),
+                        "detection_percent": model_data.get("detection_percent")
+                    }
+                else:
+                    model_outputs[model_name] = {
+                        "video": None,
+                        "video_path": None,
+                        "detection_percent": model_data.get("detection_percent"),
+                        "error": "File not found"
+                    }
+            else:
+                model_outputs[model_name] = {
+                    "video": None,
+                    "video_path": None,
+                    "detection_percent": model_data.get("detection_percent"),
+                    "error": model_data.get("error", "Unknown error")
+                }
+    else:
+        # No metadata file - try to find single output video (legacy single-model mode)
+        output_videos = [f for f in os.listdir(case_dir) if f.endswith(".mp4") and f.startswith("output")]
+        if output_videos:
+            output_video = output_videos[0]
+            model_outputs["best"] = {
+                "video": output_video,
+                "video_path": os.path.join("output_all", run_folder, f"case_{case_num}", output_video),
+                "detection_percent": None
+            }
 
     # Read log
     log_content = ""
@@ -261,7 +387,7 @@ def show_case(run_folder, case_num):
     current_case = {
         "num": case_num,
         "input_video": input_video if os.path.exists(os.path.join(BASE_DIR, input_video)) else None,
-        "output_video": output_video,
+        "model_outputs": model_outputs,
         "log_file": log_file,
         "log_content": log_content
     }
@@ -289,5 +415,26 @@ def serve_file(path):
 
 # ---- Main ----
 if __name__ == "__main__":
-    print("🚀 Launching DRS Viewer at: http://127.0.0.1:5000/")
-    app.run(debug=False)
+  host = os.environ.get("VIEWER_HOST", "0.0.0.0")
+  port = int(os.environ.get("VIEWER_PORT", 5000))
+  print(f"🚀 Launching DRS Viewer at: http://{host}:{port}/")
+  app.run(debug=False, host=host, port=port)
+
+
+@app.route('/status')
+def status():
+  """Return a simple JSON status and list of available runs.
+
+  This endpoint is useful for confirming the server is reachable
+  from other machines and for basic health checks.
+  """
+  try:
+    runs = [f for f in os.listdir(OUTPUTS_DIR) if f.startswith("test_run_")]
+    runs.sort(reverse=True)
+  except Exception:
+    runs = []
+  return jsonify({
+    "status": "ok",
+    "runs_count": len(runs),
+    "runs": runs
+  })

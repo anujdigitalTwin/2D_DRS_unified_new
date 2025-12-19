@@ -15,4 +15,4 @@ AI_models/
 venv/
 .venv/
 ./fake*.py
-.expo/
+.expo/input.zip
