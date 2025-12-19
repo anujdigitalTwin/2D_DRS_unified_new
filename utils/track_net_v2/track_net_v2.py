@@ -32,8 +32,8 @@ def collect_data_tracknet_v2(self, draw_bboxes=False):
     # Resolve paths
     # --------------------------------------------------
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    video_file = os.path.abspath(self.input_video_path)
-
+    # video_file = os.path.abspath(self.input_video_path)
+    video_file = os.path.abspath(self.masked_video if self.masked_video else self.input_video_path)
     model_file = getattr(
         self,
         "tracknet_model_path",

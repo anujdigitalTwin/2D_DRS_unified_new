@@ -18,7 +18,7 @@ def collect_data_tracknet_v4(self, draw_bboxes=False):
     First pass: Collects all data (frames, positions, flags) without trajectory drawing.
     Assumes stumps are detected once.
     """
-    cap = cv2.VideoCapture(self.input_video_path)
+    cap = cv2.VideoCapture(self.masked_video if self.masked_video else self.input_video_path)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     print("Total Frames:", total_frames)
 

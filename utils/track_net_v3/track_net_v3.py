@@ -29,6 +29,7 @@ def collect_data_tracknet_v3(model, draw_bboxes=False):
     TRACKNET_MODEL = os.path.join("AI_models", "TrackNet_best.pt")
     TRACKNET_MODEL_inpaint = os.path.join("AI_models", "InpaintNet_best.pt")
     # os.makedirs(OUTPUT_DIR, exist_ok=True)
+    # video_file = os.path.abspath(self.input_video_path)
     video_base = os.path.splitext(os.path.basename(model.input_video_path))[0]
     # tracknet_csv_path = os.path.join(model.output_dir, f"{video_base}_ball.csv")
     # detections = pd.DataFrame(columns=['frame', 'cx', 'cy', 'method'])
@@ -38,7 +39,7 @@ def collect_data_tracknet_v3(model, draw_bboxes=False):
 
     # 1) Read original frames and fps
     print("Reading video frames...")
-    orig_frames, fps = read_video_frames(model.input_video_path)
+    orig_frames, fps = read_video_frames(model.masked_video if model.masked_video else model.input_video_path)
     orig_h, orig_w = orig_frames[0].shape[:2]
     print(f"Original video size: {orig_w}x{orig_h}, {len(orig_frames)} frames, fps={fps}")
 

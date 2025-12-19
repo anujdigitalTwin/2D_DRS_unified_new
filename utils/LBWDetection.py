@@ -20,7 +20,7 @@ from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
 from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
-
+from utils.masker import mask_video_except_roi
 warnings.filterwarnings('ignore')
 
 
@@ -349,6 +349,7 @@ class LBWDetectionModel:
         name = "output_image" + str(np.random.randint(0, 1000)) + ".jpg"
         self.output_image_path = name
         self.overlayed_stump_image = None
+        self.masked_video = None
         self.MODEL = 'yolo'
         self.COORDINATES = {}  # format {'x1': 0, 'y1': 0, 'x2': 0, 'y2': 0}
         self.DETECTED_BOXES = []
@@ -677,6 +678,7 @@ class LBWDetectionModel:
             self.frames.append(frame.copy())
         cap.release()
 
+        self.masked_video = mask_video_except_roi(self)
 
         if self.MODEL == "v2":
             print("🔁 Using TrackNet v2 pipeline")

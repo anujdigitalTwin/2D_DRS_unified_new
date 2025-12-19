@@ -5,8 +5,7 @@ resized*.mp4
 final*.mp4
 ballPark12Nov/
 data/
-input/
-input_40/
+input*
 temp_uploads/
 __pycache__
 intermediate_output_*.mp4
