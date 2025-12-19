@@ -337,14 +337,20 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
                 fnum2, x2, y2, f2 = trajectory_points[i]
 
                 # Normalized position along trajectory
-                t = i / (len(trajectory_points) - 1)
+                # t = i / (len(trajectory_points) - 1)
+                BLEND_RATIO = 0.5   # 50% of trajectory = smooth blending
+
+                blend_end = int(len(trajectory_points) * BLEND_RATIO)
+
+                if i <= blend_end:
+                    t = i / blend_end
+                else:
+                    t = 1.0  # 🔒 stop blending → pure final color
+
 
                 # 🌈 Smooth color interpolation
-                color = lerp_color(
-                    (200, 220, 255),                      # light blue start
-                    LINE_COLOR_0 if f2 == 0 else LINE_COLOR_1,  # blue / red by prediction
-                    t
-                )
+                color = lerp_color((200, 220, 255), LINE_COLOR_0 if f2 == 0 else LINE_COLOR_1,  t)
+                
 
                 # 🎨 Perspective thickness taper
                 thickness = int(LINE_THICKNESS * (1.6 - 0.9 * t))
@@ -378,27 +384,78 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
                 hold_last_frame = frame_out
                 out.write(frame_out)
 
-            
-            # 🆕 NEW: Recreate final frame with reverse drawing order (L2 first/under, L1 last/on top)
-            # This ensures L2 is always behind L1 in overlaps for the hold frames
-            final_overlay = freeze_with_overlay.copy()
+        # 🆕 Recreate final frame with correct layering
+            # L2 first (behind), L1 last (on top)
+
+            # ✅ IMPORTANT: start from overlay that already has trajectory
+            final_overlay = overlay.copy()
+
             # Get last point for final ball position
             last_fnum, last_x, last_y, last_flag = trajectory_points[-1]
-            # Draw lines in reverse: start from end (L2 segments first), end at start (L1 on top)
+
+            # Draw lines in reverse so L1 sits on top
             for i in range(len(trajectory_points) - 1, 0, -1):
                 fnum1, x1, y1, f1 = trajectory_points[i - 1]
                 fnum2, x2, y2, f2 = trajectory_points[i]
-                color = LINE_COLOR_0 if f2 == 0 else LINE_COLOR_1  # 🆕 Same flag-based coloring
-                cv2.line(final_overlay, (x1, y1), (x2, y2), color, LINE_THICKNESS, cv2.LINE_AA)
-            # Blend once for final (use LINE_ALPHA for consistency with L1)
-            final_frame_out = cv2.addWeighted(final_overlay, LINE_ALPHA, freeze_with_overlay, 1 - LINE_ALPHA, 0)
-            # Add balls to final frame (pitching with shadow, impact/last without)
-            if pitching_frame > 0:  # Assuming valid pitching point
+
+                # recompute t safely
+                t = min(1.0, i / len(trajectory_points))
+
+                color = lerp_color(
+                    (200, 220, 255),
+                    LINE_COLOR_0 if f2 == 0 else LINE_COLOR_1,
+                    t
+                )
+
+                cv2.line(
+                    final_overlay,
+                    (x1, y1),
+                    (x2, y2),
+                    color,
+                    LINE_THICKNESS,
+                    cv2.LINE_AA
+                )
+
+            # ✅ Blend ONCE with background (trajectory preserved)
+            final_frame_out = cv2.addWeighted(
+                final_overlay,
+                LINE_ALPHA,
+                freeze_with_overlay,
+                1 - LINE_ALPHA,
+                0
+            )
+
+            # Add balls
+            if pitching_frame > 0:
                 put_ball(final_frame_out, px, py)
             put_ball(final_frame_out, ix, iy, 0.0)
             put_ball(final_frame_out, last_x, last_y, 0.0)
+
             hold_last_frame = final_frame_out
             print("🔄 Final frame reordered: L2 behind L1 for hold duration.")
+
+
+            
+            # # 🆕 NEW: Recreate final frame with reverse drawing order (L2 first/under, L1 last/on top)
+            # # This ensures L2 is always behind L1 in overlaps for the hold frames
+            # final_overlay = freeze_with_overlay.copy()
+            # # Get last point for final ball position
+            # last_fnum, last_x, last_y, last_flag = trajectory_points[-1]
+            # # Draw lines in reverse: start from end (L2 segments first), end at start (L1 on top)
+            # for i in range(len(trajectory_points) - 1, 0, -1):
+            #     fnum1, x1, y1, f1 = trajectory_points[i - 1]
+            #     fnum2, x2, y2, f2 = trajectory_points[i]
+            #     color = lerp_color((200, 220, 255), LINE_COLOR_0 if f2 == 0 else LINE_COLOR_1,  t)  # 🆕 Same flag-based coloring
+            #     cv2.line(final_overlay, (x1, y1), (x2, y2), color, LINE_THICKNESS, cv2.LINE_AA)
+            # # Blend once for final (use LINE_ALPHA for consistency with L1)
+            # final_frame_out = cv2.addWeighted(final_overlay, LINE_ALPHA, freeze_with_overlay, 1 - LINE_ALPHA, 0)
+            # # Add balls to final frame (pitching with shadow, impact/last without)
+            # if pitching_frame > 0:  # Assuming valid pitching point
+            #     put_ball(final_frame_out, px, py)
+            # put_ball(final_frame_out, ix, iy, 0.0)
+            # put_ball(final_frame_out, last_x, last_y, 0.0)
+            # hold_last_frame = final_frame_out
+            # print("🔄 Final frame reordered: L2 behind L1 for hold duration.")
                 # out.write(frame_out)
     
         else:
