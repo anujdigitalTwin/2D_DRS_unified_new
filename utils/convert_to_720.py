@@ -5,7 +5,7 @@ import numpy as np
 def _convert_inputs_to_720p(input_video_path, stump_img_path, output_dir=None):
         os.makedirs(output_dir, exist_ok=True)
 
-        TARGET_W, TARGET_H = 1280, 720
+        TARGET_W, TARGET_H = 1920, 1080
 
         # -------------------------
         # Helper: resize with padding
