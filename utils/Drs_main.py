@@ -489,31 +489,11 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     final_decision_bool = decision(pitching, impact, hitting)
     final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
     review_result_img = review_status(final_decision_bool, umpire)
-
-
-
-
     # ------------------------------------------------------
 
     frame_w, frame_h = video.size
-    ref_w, ref_h = 700, 750  # baseline video
-
-    # Smaller base multiplier for gentler scaling
-    scale_factor = 0.035 * math.sqrt((frame_w * frame_h) / (ref_w * ref_h))
-
-    # Clamp values (prevent too tiny or too large overlays)
-    scale_factor = max(0.02, min(scale_factor, 0.15))
-
-    print(f"Video: {frame_w}x{frame_h} → scale_factor = {scale_factor:.4f}")
-
-    # scale_factor = ((frame_w / max(frame_w, frame_h)) + (frame_h / max(frame_w, frame_h))) / 20.0
-
-
-
-    # box_a, box_b = DETECTED_BOXES  # near and far stumps
-    # x1a, y1a, x2a, y2a = box_a
-    # x1b, y1b, x2b, y2b = box_b
-    # print("box_a", "box_b", box_a, box_b)
+    scale_factor = (frame_w / 1920) * 0.10   # Good baseline for cricket broadcast
+    scale_factor = max(0.05, min(scale_factor, 0.20))
 
     box_a, box_b = max(DETECTED_BOXES, key=lambda stump: stump[1]),min(DETECTED_BOXES, key=lambda stump: stump[1])  # near and far stumps
     x1a, y1a, x2a, y2a = box_a
@@ -537,26 +517,15 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
  
 
     # ✅ Position map directly from detected stump geometry
+    # ✅ Position map directly from detected stump geometry
     position_map = {
-        # Right-side overlays (use far stump as anchor)
-        "PlayerReview": (far_center_x + (x2b - x1b) * 4, far_center_y - (y2b - y1b)*0.5 ),
-
-        # Left-side overlays (relative to near stump)
-        "Decision": (near_center_x - base_x , far_center_y - (y2b - y1b)*0.5),
-
-        "Hitting":  (near_center_x - base_x , far_center_y + (y2b - y1b) ),
-
-
-        "Impact":   (near_center_x - base_x , far_center_y + (y2b - y1b) * 2),
-
-
-        "Pitching": (near_center_x - base_x , far_center_y + (y2b - y1b) * 3),
-
-        # Bottom-right overlays (relative to far stump)
-        "FinalDecision": (far_center_x + (x2b - x1b) * 4, far_center_y + (y2b - y1b) * 0.8),
-        "ReviewResult":  (far_center_x + (x2b - x1b) * 4, far_center_y + (y2b - y1b)*1.6)
-    
-    
+        "PlayerReview": (int(frame_w * 0.70), int(frame_h * 0.30)),
+        "Decision":     (int(frame_w * 0.05), int(frame_h * 0.15)),
+        "Pitching":     (int(frame_w * 0.05), int(frame_h * 0.60)),
+        "Impact":       (int(frame_w * 0.05), int(frame_h * 0.45)),
+        "Hitting":      (int(frame_w * 0.05), int(frame_h * 0.30)),
+        "FinalDecision":(int(frame_w * 0.70), int(frame_h * 0.40)),
+        "ReviewResult": (int(frame_w * 0.70), int(frame_h * 0.55)),
     }
 
     def safe_image_clip(image_path, start, end_time, position, scale=0.1):
@@ -608,10 +577,10 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
 
     if FULL_TOSS_FLAG is True:
         print("🏏 Full toss detected — skipping Pitching overlay.")
-        add_overlay("Impact", overlay_files["Impact"][impact], frame_to_time(impact_frame), scale_factor)
-        add_overlay("Hitting", overlay_files["Hitting"][hitting], frame_to_time(hitting_frame), scale_factor)
-        add_overlay("FinalDecision", final_decision_img,frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), scale_factor)
-        add_overlay("ReviewResult", review_result_img, frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), scale_factor)
+        add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame),video_duration), scale_factor)
+        add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame),video_duration), scale_factor)
+        add_overlay("FinalDecision", final_decision_img,clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES),video_duration), scale_factor)
+        add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES),video_duration), scale_factor)
 
     else:
         add_overlay("Pitching", overlay_files["Pitching"][pitching],frame_to_time(pitching_frame), scale_factor)
