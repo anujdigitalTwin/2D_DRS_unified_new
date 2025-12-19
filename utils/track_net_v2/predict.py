@@ -1,168 +1,162 @@
 import os
 import cv2
-import torch
+import json
+import argparse
+import numpy as np
 import pandas as pd
-from utils.track_net_v2.new_utils import*
 
-DEFAULT_TRACKNET_V2  = os.path.join("AI_models", "TrackNetV2.pt")
+import torch
+from torch.utils.data import DataLoader
 
-def run_tracknet(video_file: str, model_file= DEFAULT_TRACKNET_V2):
+from tqdm import tqdm
+# from dataset import Badminton_Dataset
+from new_utils import *
 
-    print("\n==============================")
-    print("🎯 TrackNet Ball Tracking Started")
-    print("==============================\n")
 
-    # -------------------- MODEL VALIDATION --------------------
-    # Check if model file exists
-    if not os.path.exists(model_file):
-        raise FileNotFoundError(f"❌ Model file not found: {model_file}")
-    
-    # Check file size (should be reasonable for a model)
-    file_size = os.path.getsize(model_file)
-    print(f"📦 Model file size: {file_size:,} bytes")
-    
-    # Valid PyTorch models are usually > 10MB
-    if file_size < 10000000:  # Less than 10MB
-        print("⚠️ Warning: Model file seems small, may be incomplete")
-    
-    # -------------------- GPU CHECK --------------------
-    if not torch.cuda.is_available():
-        print("⚠️ GPU not available, using CPU (will be slower)")
-        device = "cpu"
-    else:
-        device = "cuda"
-        print("⚡ Using GPU for TrackNet Inference...\n")
 
-    # -------------------- LOAD MODEL (with error handling) --------------------
-    try:
-        checkpoint = torch.load(model_file, map_location=device)
-        print("✅ Model file loaded successfully")
-    except Exception as e:
-        raise RuntimeError(f"❌ Failed to load model file: {e}\n"
-                          "This usually means the model file is corrupted.\n"
-                          "Please check if the file downloaded completely.")
+from new_utils import get_model, get_object_center, get_frame_unit, HEIGHT, WIDTH
 
-    if "param_dict" not in checkpoint:
-        raise ValueError("❌ Model file is NOT a valid TrackNet checkpoint (missing 'param_dict').")
 
-    param_dict = checkpoint["param_dict"]
-    model_name = param_dict["model_name"]
-    num_frame = param_dict["num_frame"]
-    input_type = param_dict["input_type"]
+parser = argparse.ArgumentParser()
+parser.add_argument('--video_file', type=str)
+parser.add_argument('--model_file', type=str, default='TrackNetV2/model_best.pt')
+parser.add_argument('--num_frame', type=int, default=3)
+parser.add_argument('--batch_size', type=int, default=1)
+parser.add_argument('--save_dir', type=str, default='pred_result')
+args = parser.parse_args()
 
-    print(f"📦 Model Loaded: {model_name} | Frames/block: {num_frame}")
+video_file = args.video_file
+model_file = args.model_file
+num_frame = args.num_frame
+batch_size = args.batch_size
+save_dir = args.save_dir
 
-    model = get_model(model_name, num_frame, input_type).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
-    model.eval()
+import os
 
-    # -------------------- VIDEO SETUP --------------------
-    cap = cv2.VideoCapture(video_file)
-    if not cap.isOpened():
-        raise FileNotFoundError(f"❌ Video not found: {video_file}")
+video_name = os.path.splitext(os.path.basename(video_file))[0]
+video_format = os.path.splitext(video_file)[1][1:]   # mp4 or avi
 
-    # Get video properties
-    video_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    video_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    fps = int(cap.get(cv2.CAP_PROP_FPS))
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    
-    print(f"📹 Video Info:")
-    print(f"   Resolution: {video_width}x{video_height}")
-    print(f"   FPS: {fps}")
-    print(f"   Total frames: {total_frames}")
-    
-    ratio = video_height / HEIGHT
+out_video_file = os.path.join(
+    save_dir,
+    f"{video_name}_pred.{video_format}"
+)
 
-    detections = []
-    frame_count = 0
+out_csv_file = os.path.join(
+    save_dir,
+    f"{video_name}_ball.csv"
+)
 
-    print("\n🚀 Running inference...")
-    
-    # Progress tracking
-    processed_frames = 0
+# checkpoint = torch.load(model_file) CHENGE IT FOR GPU
+checkpoint = torch.load(model_file, map_location=torch.device("cpu"))
 
-    while True:
-        frames = []
+param_dict = checkpoint['param_dict']
+model_name = param_dict['model_name']
+num_frame = param_dict['num_frame']
+input_type = param_dict['input_type']
 
-        # Collect required number of frames
-        for _ in range(num_frame):
-            ret, frame = cap.read()
-            if not ret:
-                break
+if not os.path.exists(save_dir):
+    os.makedirs(save_dir)
+ 
+# Load model
+# model = get_model(model_name, num_frame, input_type).cuda()##############################NEED TO CHANGE FOR gpu
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+model = get_model(model_name, num_frame, input_type).to(device)
 
-            frames.append(frame)
+model.load_state_dict(checkpoint['model_state_dict'])
+model.eval()
+
+# Video output configuration
+if video_format == 'avi':
+    fourcc = cv2.VideoWriter_fourcc(*'DIVX')
+elif video_format == 'mp4':
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+else:
+    raise ValueError('Invalid video format.')
+
+# Write csv file head
+f = open(out_csv_file, 'w')
+f.write('Frame,Visibility,X,Y\n')
+
+# Cap configuration
+cap = cv2.VideoCapture(video_file)
+fps = int(cap.get(cv2.CAP_PROP_FPS))
+w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+success = True
+frame_count = 0
+num_final_frame = 0
+ratio = h / HEIGHT
+out = cv2.VideoWriter(out_video_file, fourcc, fps, (w, h))
+
+while success:
+    print(f'Number of sampled frames: {frame_count}')
+    # Sample frames to form input sequence
+    frame_queue = []
+    for _ in range(num_frame*batch_size):
+        success, frame = cap.read()
+        if not success:
+            break
+        else:
             frame_count += 1
+            frame_queue.append(frame)
 
-        if len(frames) != num_frame:
-            print(f"\n📊 Processed {processed_frames} frames out of {total_frames}")
-            break  # End of video
-
-        # Prepare model input
-        x = get_frame_unit(frames, num_frame).to(device)
-
-        with torch.no_grad():
-            y_pred = model(x).cpu().numpy()
-
-        masks = (y_pred > 0.5).astype("uint8") * 255
-        masks = masks.reshape(num_frame, HEIGHT, WIDTH)
-
-        # Extract ball positions
-        for i, mask in enumerate(masks):
-            cx, cy = get_object_center(mask)
-            
-            # Scale coordinates back to original video resolution
-            cx, cy = int(cx * ratio), int(cy * ratio)
-
-            abs_frame_number = frame_count - (num_frame - i)
-            detections.append((abs_frame_number, cx, cy,'TrackNetV2'))
-            
-            # Optional: Add visibility flag
-            visibility = 1 if cx > 0 or cy > 0 else 0
-            if cx == 0 and cy == 0:
-                # No detection
-                pass
-            
-        processed_frames += num_frame
-        
-        # Show progress every 100 frames
-        if processed_frames % 100 == 0:
-            print(f"   Processed {processed_frames}/{total_frames} frames...")
-
-    cap.release()
+    if not frame_queue:
+        break
     
-    # Create DataFrame with proper data types
-    if detections:
-        df = pd.DataFrame(detections, columns=['frame', 'cx', 'cy', 'method'])
+    # If mini batch incomplete
+    if len(frame_queue) % num_frame != 0:
+        frame_queue = []
+        # Record the length of remain frames
+        num_final_frame = len(frame_queue) +1
+        print(num_final_frame)
+        # Adjust the sample timestampe of cap
+        frame_count = frame_count - num_frame*batch_size
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_count)
+        # Re-sample mini batch
+        for _ in range(num_frame*batch_size):
+            success, frame = cap.read()
+            if not success:
+                break
+            else:
+                frame_count += 1
+                frame_queue.append(frame)
+        if len(frame_queue) % num_frame != 0:
+            continue
+    
+    x = get_frame_unit(frame_queue, num_frame)
+    
+    # Inference
 
-        ##################################################
+    x = x.to(device)
 
-        # 🔥 Remove rows where ball was NOT detected (cx=0 and cy=0)
-        df = df[(df['cx'] != 0) | (df['cy'] != 0)]
+    with torch.no_grad():
+        y_pred = model(x)
 
-        # Optional: re-assign sequential frame numbers (helps visualization)
-        df = df.reset_index(drop=True)
+    y_pred = y_pred.detach().cpu().numpy()
 
-        #################################################
-        
-        # Sort by frame number
-        df = df.sort_values("frame").reset_index(drop=True)
-        
-        # Add frame numbers for any missing frames (if any)
-        if len(df) > 0:
-            expected_frames = list(range(1, total_frames + 1))
-            detected_frames = df["frame"].tolist()
-            
-            # Find missing frames
-            missing_frames = [f for f in expected_frames if f not in detected_frames]
-            if missing_frames:
-                print(f"⚠️  Note: No detections for {len(missing_frames)} frames")
-    else:
-        df = pd.DataFrame(columns=['frame', 'cx', 'cy', 'method'])
-        print("⚠️  No ball detections found in the video!")
+    h_pred = y_pred > 0.5
+    h_pred = h_pred * 255.
+    h_pred = h_pred.astype('uint8')
+    h_pred = h_pred.reshape(-1, HEIGHT, WIDTH)
 
-    print("\n✅ TrackNet Detection Completed!")
-    print(f"📊 Total detections: {len(df)}")
-    print(f"📈 Detection rate: {len(df)/total_frames:.2%}" if total_frames > 0 else "")
+    
+    for i in range(h_pred.shape[0]):
+        if num_final_frame > 0 and i < (num_frame*batch_size - num_final_frame-1):
+            print('aaa')
+            # Special case of last incomplete mini batch
+            # Igore the frame which is already written to the output video
+            continue 
+        else:
+            img = frame_queue[i].copy()
+            cx_pred, cy_pred = get_object_center(h_pred[i])
+            cx_pred, cy_pred = int(ratio*cx_pred), int(ratio*cy_pred)
+            vis = 1 if cx_pred > 0 and cy_pred > 0 else 0
+            # Write prediction result
+            f.write(f'{frame_count-(num_frame*batch_size)+i},{vis},{cx_pred},{cy_pred}\n')
+            # print(frame_count-(num_frame*batch_size)+i)
+            if cx_pred != 0 or cy_pred != 0:
+                cv2.circle(img, (cx_pred, cy_pred), 5, (0, 0, 255), -1)
+            out.write(img)
 
-    return df
+out.release()
+print('Done.')
