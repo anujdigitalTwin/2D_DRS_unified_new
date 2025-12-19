@@ -133,22 +133,28 @@ def run_drs_pipeline(
     best_percentage = -float('inf')
     
     for model_version in model_versions:
-        print(f"🚀 Running DRS Pipeline with model: {model_version}")
-        final_video, percentDetection = drs_pipeline(
-            input_video_path=input_video_path,
-            stump_img_path=stump_img_path,
-            batsman_side=batsman_side,
-            umpiresCall=umpiresCall,
-            reviewer=reviewer,
-            model_version=model_version
-        )
-        print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
-        results_dict[model_version] = (final_video, percentDetection)
-        
-        # Track best model
-        if percentDetection > best_percentage:
-            best_video = final_video
-            best_percentage = percentDetection
+        try:
+            print(f"🚀 Running DRS Pipeline with model: {model_version}")
+            final_video, percentDetection = drs_pipeline(
+                input_video_path=input_video_path,
+                stump_img_path=stump_img_path,
+                batsman_side=batsman_side,
+                umpiresCall=umpiresCall,
+                reviewer=reviewer,
+                model_version=model_version
+            )
+            print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
+            results_dict[model_version] = (final_video, percentDetection)
+            
+            # Track best model
+            if percentDetection > best_percentage:
+                best_video = final_video
+                best_percentage = percentDetection
+        except Exception as e:
+            error_msg = f"❌ Model '{model_version}' failed: {str(e)}"
+            print(error_msg)
+            results_dict[model_version] = (None, None, str(e))
+            continue
     
     if return_all:
         return results_dict

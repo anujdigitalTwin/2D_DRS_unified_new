@@ -75,24 +75,35 @@ def process_pair(video_path, image_path, num, output_dir):
 
             # Handle results based on return_all flag
             if TEST_ALL_MODELS:
-                # results is a dict: {model_name: (video_path, percentDetection)}
+                # results is a dict: {model_name: (video_path, percentDetection) or (None, None, error_msg)}
                 metadata = {}
-                for model_name, (video_file, percent) in results.items():
-                    if video_file and os.path.exists(video_file):
-                        new_output_path = os.path.join(pair_output_dir, f"output_{model_name}.mp4")
-                        os.replace(video_file, new_output_path)
-                        print(f"[done] {model_name} output saved to: {new_output_path}")
-                        metadata[model_name] = {
-                            "video": f"output_{model_name}.mp4",
-                            "detection_percent": float(percent)
-                        }
-                    else:
-                        print(f"[warn] Output not found for model {model_name}")
+                for model_name, result_data in results.items():
+                    # Check if result contains error (3-tuple) or success (2-tuple)
+                    if len(result_data) == 3:  # Error case
+                        video_file, percent, error_msg = result_data
+                        print(f"[error] {model_name} failed: {error_msg}")
                         metadata[model_name] = {
                             "video": None,
                             "detection_percent": None,
-                            "error": "Output not found"
+                            "error": error_msg
                         }
+                    else:  # Success case
+                        video_file, percent = result_data
+                        if video_file and os.path.exists(video_file):
+                            new_output_path = os.path.join(pair_output_dir, f"output_{model_name}.mp4")
+                            os.replace(video_file, new_output_path)
+                            print(f"[done] {model_name} output saved to: {new_output_path}")
+                            metadata[model_name] = {
+                                "video": f"output_{model_name}.mp4",
+                                "detection_percent": float(percent)
+                            }
+                        else:
+                            print(f"[warn] Output not found for model {model_name}")
+                            metadata[model_name] = {
+                                "video": None,
+                                "detection_percent": None,
+                                "error": "Output not found"
+                            }
                 
                 # Save metadata
                 with open(metadata_file, "w", encoding="utf-8") as mf:
