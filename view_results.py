@@ -1,6 +1,6 @@
 import os
 import json
-from flask import Flask, render_template_string, request, url_for, send_from_directory
+from flask import Flask, render_template_string, request, url_for, send_from_directory, jsonify
 
 # ---- Setup ----
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -234,7 +234,7 @@ HTML_TEMPLATE = r"""<!doctype html>
         <div class="section-title">Input Video</div>
         <div class="video-pair">
           <div class="video-box">
-            <video controls autoplay muted playsinline>
+            <video controls autoplay muted loop playsinline>
               <source src="{{ url_for('serve_file', path=current_case['input_video']) }}" type="video/mp4">
             </video>
           </div>
@@ -257,7 +257,7 @@ HTML_TEMPLATE = r"""<!doctype html>
             {% endif %}
           </div>
           {% if model_data['video'] %}
-          <video controls muted playsinline>
+          <video controls autoplay muted loop playsinline>
             <source src="{{ url_for('serve_file', path=model_data['video_path']) }}" type="video/mp4">
           </video>
           {% else %}
@@ -415,5 +415,26 @@ def serve_file(path):
 
 # ---- Main ----
 if __name__ == "__main__":
-    print("🚀 Launching DRS Viewer at: http://127.0.0.1:5000/")
-    app.run(debug=False)
+  host = os.environ.get("VIEWER_HOST", "0.0.0.0")
+  port = int(os.environ.get("VIEWER_PORT", 5000))
+  print(f"🚀 Launching DRS Viewer at: http://{host}:{port}/")
+  app.run(debug=False, host=host, port=port)
+
+
+@app.route('/status')
+def status():
+  """Return a simple JSON status and list of available runs.
+
+  This endpoint is useful for confirming the server is reachable
+  from other machines and for basic health checks.
+  """
+  try:
+    runs = [f for f in os.listdir(OUTPUTS_DIR) if f.startswith("test_run_")]
+    runs.sort(reverse=True)
+  except Exception:
+    runs = []
+  return jsonify({
+    "status": "ok",
+    "runs_count": len(runs),
+    "runs": runs
+  })
