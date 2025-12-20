@@ -84,7 +84,7 @@ def collect_data_yolo(self, draw_bboxes=False):
                 #     current_positions.append((center_x, center_y))
 
                     # Collect to DF
-            new_row = pd.DataFrame({'frame': [frame_number], 'cx': [center_x], 'cy': [center_y], 'method': ['YOLO']})
+            new_row = pd.DataFrame({'frame': [frame_number + 1], 'cx': [center_x], 'cy': [center_y], 'method': ['YOLO']})
             self.ball_detections_df = pd.concat([self.ball_detections_df, new_row], ignore_index=False)
 
             self.positions_per_frame[frame_number] = current_positions if current_positions else None
