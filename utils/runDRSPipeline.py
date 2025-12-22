@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from utils.LBWDetection import LBWDetectionModel
 from utils.Drs_main import generate_trajectory_video_to_memory, process_drs_decision
 from datetime import datetime
-from utils.convert_to_720 import _convert_inputs_to_720p
+# from utils.convert_to_720 import _convert_inputs_to_720p
 from contextlib import redirect_stdout, redirect_stderr
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -40,11 +40,11 @@ def drs_pipeline(
     log_file = os.path.join(output_dir, "output.log")
     print("📝 Logging to:", log_file)
 
-    input_video_path, stump_img_path = _convert_inputs_to_720p(
-        input_video_path=input_video_path,
-        stump_img_path=stump_img_path,
-        output_dir=output_dir
-    )
+    # input_video_path, stump_img_path = _convert_inputs_to_720p(
+    #     input_video_path=input_video_path,
+    #     stump_img_path=stump_img_path,
+    #     output_dir=output_dir
+    # )
 
     with open(log_file, "w", encoding="utf-8") as f, redirect_stdout(f), redirect_stderr(f):
         print("⚡ Running LBW Detection...")
@@ -66,7 +66,8 @@ def drs_pipeline(
         )
         input_video_path=new_video
         stump_img_path=new_stump_image
-
+        print(f"➡ Updated input video path: {input_video_path}")
+        print(f"➡ Updated stump image path: {stump_img_path}")
         print("✅ LBW Detection Completed")
 
         # -----------------------------

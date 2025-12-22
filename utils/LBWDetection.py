@@ -20,7 +20,7 @@ from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
 from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
-from utils.masker import mask_video_except_roi
+from utils.masker import extract_masked_region_video_and_image
 warnings.filterwarnings('ignore')
 
 
@@ -345,6 +345,7 @@ class LBWDetectionModel:
         self.oops_message_img = 'oops_message.jpeg'
         self.output_dir = None
         self.percentageDetections = 0.0
+        self.second_stump_detection = False
         # Create random file name for output image
         name = "output_image" + str(np.random.randint(0, 1000)) + ".jpg"
         self.output_image_path = name
@@ -446,8 +447,9 @@ class LBWDetectionModel:
         """
         # annotated_image = image
         annotated_image = image.copy()
-
-        if not self.DETECTED_BOXES:
+        print("Second stump detection flag is:", self.second_stump_detection)
+        if not self.second_stump_detection:
+            print("Detecting stumps on image:", self.stump_img_path)
             results = self.stump_detection_model(stump_img)[0]
             # Collect (confidence, box) only for the desired class
             candidate_boxes = []
@@ -655,6 +657,23 @@ class LBWDetectionModel:
 
         return frame
 
+    def preprocess_video(self):
+        print("Old Stump image path:", self.stump_img_path)
+        self.masked_video, self.stump_img_path = extract_masked_region_video_and_image(self)
+        self.input_video_path = self.masked_video
+        print("➡ Masked video path:", self.masked_video)
+        print("➡ Input video path:", self.input_video_path)
+        print("➡ Stump image path:", self.stump_img_path)
+        print("Old detected boxes:", self.DETECTED_BOXES)
+        print("🔍 Detecting new stumps in converted stump image...")
+        self.overlayed_stump_image = self.detect_and_draw_boxes_with_overlay(cv2.imread(self.stump_img_path), stump_img=cv2.imread(self.stump_img_path), class_name='stumps', draw=False)
+        self.second_stump_detection = True
+        if self.DETECTED_BOXES: #self.check_stumps():
+            print("New Stumps detected successfully:", self.DETECTED_BOXES)
+        else:
+            raise RuntimeError("Stump detection failed. Ensure the stump image is clear and properly framed.")
+        return
+
 
     def _collect_data_from_video(self, draw_bboxes=False):
         """
@@ -678,7 +697,7 @@ class LBWDetectionModel:
             self.frames.append(frame.copy())
         cap.release()
 
-        self.masked_video = mask_video_except_roi(self)
+        # self.masked_video = mask_video_except_roi(self)
 
         if self.MODEL == "v2":
             print("🔁 Using TrackNet v2 pipeline")
@@ -698,9 +717,6 @@ class LBWDetectionModel:
         self.percentageDetections = len(self.ball_detections_df) / self.total_frames * 100.0
         print(f"✅ Detection Summary: {len(self.ball_detections_df)} / {self.total_frames} frames ({self.percentageDetections:.2f}%)")
         return
-
-    
-
 
     def _compute_seaming_and_split_trajectories(self, pitching_frame, impact_frame):
         """
@@ -763,11 +779,13 @@ class LBWDetectionModel:
         total_frames = len(self.frames)
         frame_width, frame_height = self.frames[0].shape[1], self.frames[0].shape[0]
         fps = 30  # Assume or get from original
-
+        self.output_video_path = os.path.join(self.output_dir,"intermediate_output_" + os.path.basename(self.input_video_path))
+        print("Intermediate Output video will be saved to:", self.output_video_path)
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
         out = cv2.VideoWriter(self.output_video_path, fourcc, fps, (frame_width, frame_height))
 
         # Pre-compute stump overlays (same for all frames)
+        print("Overlaying stump images on all frames using detected boxes...",self.DETECTED_BOXES,"from:", self.stump_img_path)
         stump_img = cv2.imread(self.stump_img_path)
         stump_annotated = self.overlayed_stump_image #self.detect_and_draw_boxes_with_overlay(stump_img, stump_img, draw=True)
         for crop_path, coords in self.CROPS:
@@ -1370,8 +1388,8 @@ class LBWDetectionModel:
             print("Input video path:", self.input_video_path)
             self.stump_img_path = stump_img_path
             self.output_dir = output_dir
-            self.output_video_path = os.path.join(self.output_dir,"intermediate_output_" + os.path.basename(self.input_video_path))
-            print("Intermediate Output video will be saved to:", self.output_video_path)
+            # self.output_video_path = os.path.join(self.output_dir,"intermediate_output_" + os.path.basename(self.input_video_path))
+            # print("Intermediate Output video will be saved to:", self.output_video_path)
             
             if not os.path.exists(self.stump_img_path):
                 raise FileNotFoundError("Stump image file does not exist. Check the path.")
@@ -1397,30 +1415,33 @@ class LBWDetectionModel:
             else:
                 raise RuntimeError("Stump detection failed. Ensure the stump image is clear and properly framed.")
             # exit()
-            self.FPS = cap.get(cv2.CAP_PROP_FPS)
 
-            fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-            # output_path_resized = "resized_video.mp4"
-            filename = os.path.basename(self.input_video_path)
-            output_path_resized = "resized_" + filename
-            output_path_resized = os.path.join(self.output_dir, output_path_resized)    
-            out = cv2.VideoWriter(output_path_resized, fourcc, self.FPS, (width, height))
+            self.preprocess_video()
 
-            while True:
-                ret, frame = cap.read()
-                if not ret or frame is None:
-                    break
+            # self.FPS = cap.get(cv2.CAP_PROP_FPS)
+            # print(self.input_video_path, " FPS:", self.FPS)
+            # fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+            # # output_path_resized = "resized_video.mp4"
+            # filename = os.path.basename(self.input_video_path)
+            # output_path_resized = "resized_" + filename
+            # output_path_resized = os.path.join(self.output_dir, output_path_resized)    
+            # out = cv2.VideoWriter(output_path_resized, fourcc, self.FPS, (width, height))
 
-                resized_frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
-                out.write(resized_frame)
+            # while True:
+            #     ret, frame = cap.read()
+            #     if not ret or frame is None:
+            #         break
 
-            cap.release()
-            out.release()
-            print("Video resizing completed.")
-            if not os.path.exists(output_path_resized):
-                raise RuntimeError("Resized video was not created successfully.")
+            #     resized_frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+            #     out.write(resized_frame)
 
-            self.input_video_path = output_path_resized
+            # cap.release()
+            # out.release()
+            # print("Video resizing completed.")
+            # if not os.path.exists(output_path_resized):
+            #     raise RuntimeError("Resized video was not created successfully.")
+
+            # self.input_video_path = output_path_resized
 
             result = self.process_video()
             # print("Result:", result)total
@@ -1520,7 +1541,7 @@ class LBWDetectionModel:
                 print("⚠️ No ball detections found — CSV not created.")
 
 
-            return self.input_video_path, self.stump_img_path, self.percentageDetections, (
+            return self.masked_video, self.stump_img_path, self.percentageDetections, (
                 self.output_image_path,
                 self.output_video_path,
                 self.PITCH_FRAME,

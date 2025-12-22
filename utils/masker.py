@@ -1,6 +1,7 @@
 import numpy as np
 import cv2
 import os
+from utils.convert_to_720 import _convert_inputs_to_720p
 
 def mask_video_except_roi(
     self,
@@ -64,3 +65,97 @@ def mask_video_except_roi(
     print(f"Masked video saved to: {out_video_path}")
     return out_video_path
 
+
+
+
+
+
+
+def extract_masked_region_video_and_image(self):
+    """
+    Extracts only the ROI region from the video and stump image,
+    writes cropped outputs, and returns both output paths.
+    """
+
+    # ---- ROI calculation (unchanged logic) ----
+    avg_y = [((box[1] + box[3]) / 2) for box in self.DETECTED_BOXES]
+    sort_idx = np.argsort(avg_y)
+
+    batting_stump = self.DETECTED_BOXES[sort_idx[0]]
+    bowling_stump = self.DETECTED_BOXES[sort_idx[1]]
+
+    ylimit = bowling_stump[3]
+    xright = max([box[0] for box in self.DETECTED_BOXES]) + \
+             7 * (bowling_stump[2] - bowling_stump[0])
+    xleft = min([box[0] for box in self.DETECTED_BOXES]) - \
+            7 * (bowling_stump[2] - bowling_stump[0])
+
+    frame_height, frame_width = cv2.imread(self.stump_img_path).shape[:2]
+
+    x = max(0, int(xleft))
+    y = 0
+    w = min(int(xright - xleft), frame_width - x)
+    h = min(int(ylimit), frame_height)
+
+    roi = (x, y, w, h)
+    print(f"Extracting ROI with: {roi}")
+
+    # ---- VIDEO PROCESSING ----
+    cap = cv2.VideoCapture(self.input_video_path)
+    if not cap.isOpened():
+        raise IOError(f"Cannot open video: {self.input_video_path}")
+
+    fps = cap.get(cv2.CAP_PROP_FPS)
+
+    roi_video_path = os.path.join(
+        self.output_dir,
+        "roi_" + os.path.basename(self.input_video_path)
+    )
+
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    out = cv2.VideoWriter(roi_video_path, fourcc, fps, (w, h))
+
+    while True:
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        roi_frame = frame[y:y+h, x:x+w]
+        out.write(roi_frame)
+
+    cap.release()
+    out.release()
+
+    print(f"ROI video saved to: {roi_video_path}")
+
+    # ---- STUMP IMAGE PROCESSING ----
+    stump_img = cv2.imread(self.stump_img_path)
+    if stump_img is None:
+        raise IOError(f"Cannot read stump image: {self.stump_img_path}")
+
+    img_h, img_w = stump_img.shape[:2]
+
+    # Safety clamp in case image size differs slightly
+    img_x = min(x, img_w - 1)
+    img_w_roi = min(w, img_w - img_x)
+    img_h_roi = min(h, img_h)
+
+    roi_stump_img = stump_img[y:y+img_h_roi, img_x:img_x+img_w_roi]
+
+    roi_image_path = os.path.join(
+        self.output_dir,
+        "roi_" + os.path.basename(self.stump_img_path)
+    )
+
+    cv2.imwrite(roi_image_path, roi_stump_img)
+
+    print(f"ROI stump image saved to: {roi_image_path}")
+    
+    roi_video_path, roi_image_path = _convert_inputs_to_720p(
+        input_video_path=roi_video_path,
+        stump_img_path=roi_image_path,
+        output_dir=self.output_dir
+    )
+    print("➡ Converted ROI video path:", roi_video_path)
+    print
+    return roi_video_path, roi_image_path

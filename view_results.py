@@ -13,283 +13,254 @@ app = Flask(__name__)
 HTML_TEMPLATE = r"""<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <title>DRS Video Viewer</title>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      background: #f4f4f4;
-      margin: 0;
-      padding: 0;
-      text-align: center;
-    }
-
-    /* --- Header Bar --- */
-    header {
-      background: #111;
-      color: white;
-      padding: 10px 20px;
-      font-size: 1.1em;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-      position: sticky;
-      top: 0;
-      z-index: 10;
-    }
-
-    header .section {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    select {
-      padding: 6px 10px;
-      border-radius: 4px;
-      border: none;
-      font-size: 0.95em;
-    }
-
-    button {
-      background: #0078ff;
-      color: white;
-      border: none;
-      padding: 8px 16px;
-      border-radius: 5px;
-      cursor: pointer;
-      font-size: 0.9em;
-    }
-
-    button:hover {
-      background: #005fcc;
-    }
-
-    .case-title {
-      font-weight: bold;
-      color: #ffd700;
-      font-size: 1em;
-    }
-
-    /* --- Content Layout --- */
-    .container {
-      padding: 20px;
-    }
-
-    .video-pair {
-      display: flex;
-      justify-content: center;
-      align-items: flex-start;
-      gap: 20px;
-      flex-wrap: wrap;
-      margin-bottom: 20px;
-    }
-
-    .video-box {
-      flex: 1 1 45%;
-      max-width: 45%;
-    }
-
-    .model-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-      gap: 20px;
-      margin-bottom: 20px;
-    }
-
-    .model-box {
-      background: white;
-      border-radius: 8px;
-      padding: 10px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
-    }
-
-    .model-header {
-      background: #333;
-      color: white;
-      padding: 8px;
-      border-radius: 4px;
-      margin-bottom: 10px;
-      font-weight: bold;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .model-header .model-name {
-      font-size: 1.1em;
-      text-transform: uppercase;
-    }
-
-    .model-header .detection-percent {
-      font-size: 0.9em;
-      background: #0078ff;
-      padding: 2px 6px;
-      border-radius: 3px;
-    }
-
-    .video-label {
-      margin: 6px 0;
-      font-weight: bold;
-    }
-
-    /* --- Consistent Video Height --- */
-    video {
-      width: 100%;
-      height: 50vh;
-      object-fit: contain;
-      border-radius: 8px;
-      background: #000;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-    }
-
-    .logs {
-      background: #222;
-      color: #eee;
-      padding: 10px;
-      border-radius: 8px;
-      max-height: 300px;
-      overflow-y: auto;
-      width: 90%;
-      margin: 0 auto;
-      text-align: left;
-      white-space: pre-wrap;
-      font-family: monospace;
-    }
-
-    .input-video-section {
-      margin-bottom: 30px;
-    }
-
-    .section-title {
-      font-size: 1.2em;
-      font-weight: bold;
-      color: #333;
-      margin: 20px 0 10px 0;
-      border-bottom: 2px solid #0078ff;
-      padding-bottom: 5px;
-    }
-
-    @media (max-width: 768px) {
-      .video-box {
-        max-width: 100%;
-      }
-      .model-grid {
-        grid-template-columns: 1fr;
-      }
-      video {
-        height: 40vh;
-      }
-    }
-  </style>
+    <meta charset="utf-8">
+    <title>DRS Video Viewer</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #F4F4F4;
+            margin: 0;
+            padding: 0;
+            text-align: center;
+        }
+        /* --- Header Bar --- */
+        header {
+            background: #111;
+            color: white;
+            padding: 10px 20px;
+            font-size: 1.1em;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        header .section {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        select {
+            padding: 6px 10px;
+            border-radius: 4px;
+            border: none;
+            font-size: 0.95em;
+        }
+        button {
+            background: #0078FF;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9em;
+        }
+        button:hover {
+            background: #005FCC;
+        }
+        .case-title {
+            font-weight: bold;
+            color: #FFD700;
+            font-size: 1em;
+        }
+        /* --- Content Layout --- */
+        .container {
+            padding: 20px;
+        }
+        .video-pair {
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .video-box {
+            flex: 1 1 45%;
+            max-width: 45%;
+        }
+        /* :white_tick: FORCE EXACTLY TWO VIDEOS PER ROW */
+        .model-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .model-box {
+            background: white;
+            border-radius: 8px;
+            padding: 10px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+        .model-header {
+            background: #333;
+            color: white;
+            padding: 8px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .model-header .model-name {
+            font-size: 1.1em;
+            text-transform: uppercase;
+        }
+        .model-header .detection-percent {
+            font-size: 0.9em;
+            background: #0078FF;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .video-label {
+            margin: 6px 0;
+            font-weight: bold;
+        }
+        /* --- Consistent Video Height --- */
+        video {
+            width: 100%;
+            height: 50vh;
+            object-fit: contain;
+            border-radius: 8px;
+            background: #000;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+        .logs {
+            background: #222;
+            color: #eee;
+            padding: 10px;
+            border-radius: 8px;
+            max-height: 300px;
+            overflow-y: auto;
+            width: 90%;
+            margin: 0 auto;
+            text-align: left;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+        .input-video-section {
+            margin-bottom: 30px;
+        }
+        .section-title {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #333;
+            margin: 20px 0 10px 0;
+            border-bottom: 2px solid #0078FF;
+            padding-bottom: 5px;
+        }
+        /* :mobile_phone: MOBILE: SINGLE COLUMN */
+        @media (max-width: 768px) {
+            .video-box {
+                max-width: 100%;
+            }
+            .model-grid {
+                grid-template-columns: 1fr;
+            }
+            video {
+                height: 40vh;
+            }
+        }
+    </style>
 </head>
 <body>
-  <header>
-    <!-- Left Section -->
-    <div class="section">
-      ⚡ DRS Results Viewer
-    </div>
-
-    <!-- Middle Section (Run Info) -->
-    {% if selected_run %}
-    <div class="section case-title">
-      Run: {{ selected_run }} | Case {{ current_case['num'] }}
-    </div>
-    {% endif %}
-
-    <!-- Right Section (Controls) -->
-    <div class="section">
-      <form method="get" action="/" style="margin:0;">
-        <label for="run">Run:</label>
-        <select name="run" id="run" onchange="this.form.submit()">
-          {% for run_folder in runs %}
-            <option value="{{ run_folder }}" {% if run_folder == selected_run %}selected{% endif %}>{{ run_folder }}</option>
-          {% endfor %}
-        </select>
-      </form>
-
-      {% if selected_run %}
-        {% if prev_case %}
-        <a href="{{ url_for('show_case', run_folder=selected_run, case_num=prev_case) }}">
-          <button>&laquo; Prev</button>
-        </a>
-        {% endif %}
-        {% if next_case %}
-        <a href="{{ url_for('show_case', run_folder=selected_run, case_num=next_case) }}">
-          <button>Next &raquo;</button>
-        </a>
-        {% endif %}
-      {% endif %}
-    </div>
-  </header>
-
-  <div class="container">
-    {% if selected_run %}
-      <!-- Input Video Section -->
-      {% if current_case['input_video'] %}
-      <div class="input-video-section">
-        <div class="section-title">Input Video</div>
-        <div class="video-pair">
-          <div class="video-box">
-            <video controls autoplay muted loop playsinline>
-              <source src="{{ url_for('serve_file', path=current_case['input_video']) }}" type="video/mp4">
-            </video>
-          </div>
+    <header>
+        <div class="section">
+            :zap: DRS Results Viewer
         </div>
-      </div>
-      {% endif %}
-
-      <!-- Model Outputs (Side-by-Side) -->
-      {% if current_case['model_outputs'] %}
-      <div class="section-title">Model Comparisons</div>
-      <div class="model-grid">
-        {% for model_name, model_data in current_case['model_outputs'].items() %}
-        <div class="model-box">
-          <div class="model-header">
-            <span class="model-name">{{ model_name }}</span>
-            {% if model_data['detection_percent'] != None %}
-            <span class="detection-percent">{{ "%.1f"|format(model_data['detection_percent']) }}%</span>
-            {% else %}
-            <span class="detection-percent">N/A</span>
-            {% endif %}
-          </div>
-          {% if model_data['video'] %}
-          <video controls autoplay muted loop playsinline>
-            <source src="{{ url_for('serve_file', path=model_data['video_path']) }}" type="video/mp4">
-          </video>
-          {% else %}
-          <div style="background: #ddd; padding: 20px; border-radius: 4px; text-align: center;">
-            ⚠️ Video not available
-            {% if model_data['error'] %}
-            <br><small>{{ model_data['error'] }}</small>
-            {% endif %}
-          </div>
-          {% endif %}
+        {% if selected_run %}
+        <div class="section case-title">
+            Run: {{ selected_run }} | Case {{ current_case['num'] }}
         </div>
-        {% endfor %}
-      </div>
-      {% endif %}
-
-      {% if current_case['log_file'] %}
-      <div style="margin-top: 30px;">
-        <div class="section-title">Logs</div>
-        <div class="logs">{{ current_case['log_content'] }}</div>
-      </div>
-      {% endif %}
-    {% endif %}
-  </div>
-
-  <script>
-    // Ensure all videos can autoplay when the page loads
-    window.addEventListener('load', () => {
-      document.querySelectorAll('video').forEach(v => {
-        v.play().catch(err => console.warn('Autoplay blocked:', err));
-      });
-    });
-  </script>
+        {% endif %}
+        <div class="section">
+            <form method="get" action="/" style="margin:0;">
+                <label for="run">Run:</label>
+                <select name="run" id="run" onchange="this.form.submit()">
+                    {% for run_folder in runs %}
+                    <option value="{{ run_folder }}" {% if run_folder==selected_run %}selected{% endif %}>
+                        {{ run_folder }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </form>
+            {% if selected_run %}
+            {% if prev_case %}
+            <a href="{{ url_for('show_case', run_folder=selected_run, case_num=prev_case) }}">
+                <button>&laquo; Prev</button>
+            </a>
+            {% endif %}
+            {% if next_case %}
+            <a href="{{ url_for('show_case', run_folder=selected_run, case_num=next_case) }}">
+                <button>Next &raquo;</button>
+            </a>
+            {% endif %}
+            {% endif %}
+        </div>
+    </header>
+    <div class="container">
+        {% if selected_run %}
+        {% if current_case['input_video'] %}
+        <div class="input-video-section">
+            <div class="section-title">Input Video</div>
+            <div class="video-pair">
+                <div class="video-box">
+                    <video controls autoplay muted loop playsinline>
+                        <source src="{{ url_for('serve_file', path=current_case['input_video']) }}" type="video/mp4">
+                    </video>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+        {% if current_case['model_outputs'] %}
+        <div class="section-title">Model Comparisons</div>
+        <div class="model-grid">
+            {% for model_name, model_data in current_case['model_outputs'].items() %}
+            <div class="model-box">
+                <div class="model-header">
+                    <span class="model-name">{{ model_name }}</span>
+                    <span class="detection-percent">
+                        {{ model_data['detection_percent'] is not none
+                        and "%.1f"|format(model_data['detection_percent'])
+                        or "N/A" }}%
+                    </span>
+                </div>
+                {% if model_data['video'] %}
+                <video controls autoplay muted loop playsinline>
+                    <source src="{{ url_for('serve_file', path=model_data['video_path']) }}" type="video/mp4">
+                </video>
+                {% else %}
+                <div style="background:#ddd;padding:20px;border-radius:4px;">
+                    :warning: Video not available
+                    {% if model_data['error'] %}
+                    <br><small>{{ model_data['error'] }}</small>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% if current_case['log_file'] %}
+        <div style="margin-top:30px;">
+            <div class="section-title">Logs</div>
+            <div class="logs">{{ current_case['log_content'] }}</div>
+        </div>
+        {% endif %}
+        {% endif %}
+    </div>
+    <script>
+        window.addEventListener('load', () => {
+            document.querySelectorAll('video').forEach(v => {
+                v.play().catch(() => { });
+            });
+        });
+    </script>
 </body>
 </html>
 """
