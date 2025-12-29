@@ -16,3 +16,6 @@ venv/
 ./fake*.py
 .expo/input.zip
 *.zip
+*.png
+utils/motion_trim_old.py
+utils/not_needed/frame_numbering.py

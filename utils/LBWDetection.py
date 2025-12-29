@@ -21,6 +21,7 @@ from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
 from utils.masker import extract_masked_region_video_and_image
+from utils.motion_trim import trimmer
 warnings.filterwarnings('ignore')
 
 
@@ -672,6 +673,11 @@ class LBWDetectionModel:
             print("New Stumps detected successfully:", self.DETECTED_BOXES)
         else:
             raise RuntimeError("Stump detection failed. Ensure the stump image is clear and properly framed.")
+        ## Trimming video
+        self.input_video_path = trimmer(self)
+        self.masked_video = self.input_video_path
+        print("➡ Trimmed video path:", self.input_video_path)
+        # exit()
         return
 
 
