@@ -448,7 +448,7 @@ class LBWDetectionModel:
         """
         # annotated_image = image
         annotated_image = image.copy()
-        print("Second stump detection flag is:", self.second_stump_detection)
+        # print("Second stump detection flag is:", self.second_stump_detection)
         if not self.second_stump_detection:
             print("Detecting stumps on image:", self.stump_img_path)
             results = self.stump_detection_model(stump_img)[0]
@@ -655,7 +655,6 @@ class LBWDetectionModel:
             pt1 = (int(x_vals[i - 1]), int(y_vals[i - 1]))
             pt2 = (int(x_vals[i]), int(y_vals[i]))
             cv2.line(frame, pt1, pt2, color, thickness)
-
         return frame
 
     def preprocess_video(self):
@@ -673,7 +672,7 @@ class LBWDetectionModel:
             print("New Stumps detected successfully:", self.DETECTED_BOXES)
         else:
             raise RuntimeError("Stump detection failed. Ensure the stump image is clear and properly framed.")
-        ## Trimming video
+        # Trimming video
         self.input_video_path = trimmer(self)
         self.masked_video = self.input_video_path
         print("➡ Trimmed video path:", self.input_video_path)
@@ -1284,23 +1283,22 @@ class LBWDetectionModel:
         return False
 
     def hitting_stumps(self, stump_coordinates, point):
-        # FIXED: Handle if no stumps
-        if len(stump_coordinates) < 2:
-            return "MISSING"
+        avg_y = [((box[1] + box[3]) / 2) for box in self.DETECTED_BOXES]
+        sort_idx = np.argsort(avg_y)
+        batting_stump = self.DETECTED_BOXES[sort_idx[0]]  # Nearer stumps (higher avg y)
+        bowling_stump = self.DETECTED_BOXES[sort_idx[1]]
+        print("Batting stump for hitting check:", batting_stump)
+        print("Bowling stump for hitting check:", bowling_stump)
 
-        # Combine both stumps into one polygon (bottom area)
-        (x1a, y1a, x2a, y2a), (x1b, y1b, x2b, y2b) = stump_coordinates
-
-        # Ensure left-right order
-        if x1a > x1b:
-            x1a, y1a, x2a, y2a, x1b, y1b, x2b, y2b = x1b, y1b, x2b, y2b, x1a, y1a, x2a, y2a
-
+        (x1, y1, x2, y2) = batting_stump
+        
         polygon_points = np.array([
-            [x1a, y1a],  # Upper left of stump A
-            [x2b, y1b],  # Upper right of stump B
-            [x2b, y2b],  # Lower right of stump B
-            [x1a, y2a],  # Lower left of stump A
+            [x1, y1],  # Upper left of stump A
+            [x1, y2],  # Upper right of stump B
+            [x2, y2],  # Lower right of stump B
+            [x2, y1],  # Lower left of stump A
         ], np.int32).reshape((-1, 1, 2))
+
 
         result = cv2.pointPolygonTest(polygon_points, point, False)
         print(f"[HittingCheck] Ball at {point}, stump box={polygon_points.reshape(-1,2).tolist()}, result={result}")
@@ -1313,8 +1311,7 @@ class LBWDetectionModel:
         else:
             return "MISSING"
 
-
-    def draw_result(self, player = True, umpirecall = False):
+    def draw_result_pitching_impact(self, player = True, umpirecall = False):
         # FIXED: Handle invalid points/stumps gracefully
         if self.IMPACT_POINT is None and self.PITCH_POINT is None:
             print("Skipping draw_result: Missing points")
@@ -1333,15 +1330,10 @@ class LBWDetectionModel:
             pitching_text = pitching
         else:
             pitching_text = "Not Pitching"
-        hitting_text = self.hitting_stumps(self.DETECTED_BOXES, self.HITTING_STUMPS or self.IMPACT_POINT)  # Fallback to IMPACT if no extension
+        
         # impact_text = "INLINE" if impact else "OUTSIDE"
         impact_text = "INLINE" if impact == 1 else ("UMPIRE'S CALL" if impact == 0 else "OUTSIDE")
-
-
-
-        print(f"Results - Pitching: {pitching_text}, Impact: {impact_text}, Hitting: {hitting_text}")
-
-
+        print(f"Results - Pitching: {pitching_text}, Impact: {impact_text}")
 
 
         if pitching_text == "OUTSIDE OFF":
@@ -1364,6 +1356,13 @@ class LBWDetectionModel:
         else:
             print("IMPACT ERROR !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
             self.IMPACT_RESULT = None  # INVALID
+
+            
+    def draw_result_hitting(self, player = True, umpirecall = False):
+        # FIXED: Handle invalid points/stumps gracefully
+        hitting_text = self.hitting_stumps(self.DETECTED_BOXES, self.HITTING_STUMPS or self.IMPACT_POINT)  # Fallback to IMPACT if no extension
+        # impact_text = "INLINE" if impact else "OUTSIDE"
+        print(f"Results - Hitting: {hitting_text}")
         
         if hitting_text == "HITTING":
             self.HITTING_RESULT = 0
@@ -1373,6 +1372,66 @@ class LBWDetectionModel:
             self.HITTING_RESULT = 1
         else:
             self.HITTING_RESULT = None
+
+    # def draw_result(self, player = True, umpirecall = False):
+    #     # FIXED: Handle invalid points/stumps gracefully
+    #     if self.IMPACT_POINT is None and self.PITCH_POINT is None:
+    #         print("Skipping draw_result: Missing points")
+    #         return
+
+    #     if len(self.DETECTED_BOXES) != 2:
+    #         print("Skipping draw_result: Invalid stumps")
+    #         return
+
+    #     impact = self.check_point_in_polygon(self.DETECTED_BOXES, self.IMPACT_POINT)
+    #     if self.PITCH_POINT is not None:
+    #         if player == True:
+    #             pitching = self.check_point_in_polygon_or_side(self.DETECTED_BOXES, self.PITCH_POINT, True)
+    #         else:
+    #             pitching = self.check_point_in_polygon_or_side(self.DETECTED_BOXES, self.PITCH_POINT, False)
+    #         pitching_text = pitching
+    #     else:
+    #         pitching_text = "Not Pitching"
+    #     hitting_text = self.hitting_stumps(self.DETECTED_BOXES, self.HITTING_STUMPS or self.IMPACT_POINT)  # Fallback to IMPACT if no extension
+    #     # impact_text = "INLINE" if impact else "OUTSIDE"
+    #     impact_text = "INLINE" if impact == 1 else ("UMPIRE'S CALL" if impact == 0 else "OUTSIDE")
+
+
+
+    #     print(f"Results - Pitching: {pitching_text}, Impact: {impact_text}, Hitting: {hitting_text}")
+
+
+
+
+    #     if pitching_text == "OUTSIDE OFF":
+    #         self.PITCHING_RESULT = 0 
+    #     elif pitching_text == "INLINE":
+    #         self.PITCHING_RESULT = 1
+    #     elif pitching_text == "OUTSIDE LEG":
+    #         self.PITCHING_RESULT = 2
+    #     #elif pitching_text == "UMPIRE'S CALL":
+    #     #    self.PITCHING_RESULT = 3
+    #     else:
+    #         self.PITCHING_RESULT = -1  # INVALID
+        
+    #     if impact_text == "INLINE":
+    #         self.IMPACT_RESULT = 0
+    #     elif impact_text == "OUTSIDE":
+    #         self.IMPACT_RESULT = 1
+    #     elif impact_text == "UMPIRE'S CALL":
+    #         self.IMPACT_RESULT = 2
+    #     else:
+    #         print("IMPACT ERROR !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
+    #         self.IMPACT_RESULT = None  # INVALID
+        
+    #     if hitting_text == "HITTING":
+    #         self.HITTING_RESULT = 0
+    #     elif hitting_text == "MISSING":
+    #         self.HITTING_RESULT = 1
+    #     elif hitting_text == "UMPIRE'S CALL":
+    #         self.HITTING_RESULT = 1
+    #     else:
+    #         self.HITTING_RESULT = None
         
     # def check_stumps(self):#, stump_img_path):
     #     try:
@@ -1454,8 +1513,10 @@ class LBWDetectionModel:
             if result[0] == False:
                 return self.oops_message_img
 
-            self.draw_result(righty)
+            #### Draw Results Pitching, Impact  ####
+            self.draw_result_pitching_impact(righty)
           
+            #### Prepare Final Trajectory ####
             if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
                 os.makedirs("output", exist_ok=True)
 
@@ -1526,9 +1587,6 @@ class LBWDetectionModel:
                     df_export.loc[len(df_export)] = [last_frame, last_cx, y_limit, 1]
                     print(f"🏁 Added virtual stump contact frame {last_frame}, cy={y_limit}")
 
-
-
-
                 # --- Sanitize & Save CSV ---
                 df_export.dropna(subset=["cx", "cy"], inplace=True)
                 df_export["cx"] = df_export["cx"].clip(lower=0).round(2)
@@ -1545,8 +1603,14 @@ class LBWDetectionModel:
 
             else:
                 print("⚠️ No ball detections found — CSV not created.")
+            
+            #### Draw Results Hitting Stumps  ####
+            self.HITTING_STUMPS = self.FINAL_TRAJECTORY_POINTS.iloc[-1]["cx"],self.FINAL_TRAJECTORY_POINTS.iloc[-1]["cy"]
+            print("Hitting Stumps: ", self.HITTING_STUMPS)
 
+            self.draw_result_hitting(righty)
 
+            ## Return Values ##
             return self.masked_video, self.stump_img_path, self.percentageDetections, (
                 self.output_image_path,
                 self.output_video_path,

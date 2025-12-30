@@ -8,7 +8,7 @@ data/
 input*
 temp_uploads/
 __pycache__
-intermediate_output_*.mp4
+*.mp4
 *.pt
 AI_models/
 venv/
@@ -18,4 +18,6 @@ venv/
 *.zip
 *.png
 utils/motion_trim_old.py
-utils/not_needed/frame_numbering.py
+utils/not_needed/*
+*.jpg
+*.dav
