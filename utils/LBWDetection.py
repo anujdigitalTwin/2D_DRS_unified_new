@@ -314,6 +314,77 @@ def remove_outliers_hybrid(df, xcol='cx', ycol='cy', frame_col='frame',
 
     return df, df['is_outlier']
 
+
+def apply_pinch_smoothing(df, sharpness=0.8):
+    """
+    Apply pinch curve smoothing to pandas DataFrame.
+    
+    Parameters:
+    df: pandas DataFrame with columns ['frame', 'cx', 'cy', 'predicted']
+    sharpness: cusp sharpness parameter (default 0.2 for production)
+    
+    Returns:
+    Same structured DataFrame with smoothed 'cy' values
+    """
+    # Validate input
+    required_cols = ['frame', 'cx', 'cy', 'predicted']
+    if not all(col in df.columns for col in required_cols):
+        raise ValueError(f"DataFrame must contain columns: {required_cols}")
+    
+    # Work on copy to preserve original
+    result_df = df.copy()
+    
+    # Group by 'predicted' (assuming multiple trajectories)
+    for pred_group, group_df in df.groupby('predicted'):
+        if len(group_df) < 3:  # Skip short trajectories
+            continue
+            
+        x = group_df['cx'].values
+        y = group_df['cy'].values
+        
+        # Apply pinch smoothing to cy only
+        new_x, new_y, peak_idx = create_pinch_curve(x, y, sharpness)
+        
+        # Update only cy column for this group
+        result_df.loc[group_df.index, 'cy'] = new_y
+    
+    return result_df
+
+def create_pinch_curve(x, y, sharpness=0.8):
+    """Core pinch curve function (production optimized)"""
+    new_x = x.copy()
+    new_y = np.zeros_like(x)
+    
+    peak_idx = np.argmax(y)
+    start_x, start_y = x[0], y[0]
+    peak_x, peak_y = x[peak_idx], y[peak_idx]
+    end_x, end_y = x[-1], y[-1]
+    
+    LEFT_POINTS = peak_idx - 1
+    RIGHT_POINTS = len(x) - peak_idx - 1
+    
+    # FIXED POINTS
+    new_y[0] = start_y
+    new_y[peak_idx] = peak_y
+    new_y[-1] = end_y
+    
+    # LEFT SIDE
+    if LEFT_POINTS > 0:
+        t_left = np.linspace(0.1, 0.9, LEFT_POINTS)
+        dist_left = 1 - t_left
+        cusp_left = dist_left ** sharpness
+        new_y[1:peak_idx] = start_y + (peak_y - start_y) * (1 - cusp_left)
+    
+    # RIGHT SIDE
+    if RIGHT_POINTS > 0:
+        t_right = np.linspace(0.05, 0.95, RIGHT_POINTS)
+        cusp_right = t_right ** sharpness
+        new_y[peak_idx+1:-1] = peak_y - (peak_y - end_y) * cusp_right[:-1] if RIGHT_POINTS > 1 else []
+        if RIGHT_POINTS > 1:
+            new_y[-2] = peak_y - (peak_y - end_y) * (0.95 ** sharpness)
+    
+    return new_x, new_y, peak_idx
+
 class LBWDetectionModel:
     def __init__(self):
                 #  input_video_path=None,
@@ -997,7 +1068,7 @@ class LBWDetectionModel:
                 print(f"SavGol filter error: {e}, skipping")
         else:
             print("Skipped SavGol: too few points")
-
+        print(df_full)
         # FIXED: Check and handle remaining NaNs post-SavGol
         nan_after = df_full[['cx', 'cy']].isna().sum().sum()
         if nan_after > 0:
@@ -1511,21 +1582,20 @@ class LBWDetectionModel:
             result = self.process_video()
             # print("Result:", result)total
             if result[0] == False:
-                return self.oops_message_img
+                return result[1]
 
             #### Draw Results Pitching, Impact  ####
             self.draw_result_pitching_impact(righty)
           
-            #### Prepare Final Trajectory ####
             if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
-                os.makedirs("output", exist_ok=True)
+                # os.makedirs("output", exist_ok=True)
 
                 # Copy essential columns
                 df_export = self.ball_detections_df[['frame', 'cx', 'cy']].copy()
                 df_export['predicted'] = 0
 
                 # --- Load or Fallback JSON for Impact & Hitting frames ---
-                json_path = os.path.join("output", "result_output.json")
+                # json_path = os.path.join("output", "result_output.json")
                 impact_frame = None
                 hitting_frame = None
 
@@ -1542,8 +1612,8 @@ class LBWDetectionModel:
                 # --- Filter and flag trajectory ---
                 if impact_frame is not None:
                     # ✅ Keep all frames, just flag the predicted ones
-                    df_export.loc[df_export["frame"] >= impact_frame, "predicted"] = 1
-                    print(f"ℹ️ Marked frames ≥ {impact_frame} as predicted (post-impact)")
+                    df_export.loc[df_export["frame"] > impact_frame, "predicted"] = 1
+                    print(f"ℹ️ Marked frames > {impact_frame} as predicted (post-impact)")
                 else:
                     print("⚠️ Impact frame not found — defaulting all to predicted=0")
 
@@ -1587,6 +1657,9 @@ class LBWDetectionModel:
                     df_export.loc[len(df_export)] = [last_frame, last_cx, y_limit, 1]
                     print(f"🏁 Added virtual stump contact frame {last_frame}, cy={y_limit}")
 
+
+
+
                 # --- Sanitize & Save CSV ---
                 df_export.dropna(subset=["cx", "cy"], inplace=True)
                 df_export["cx"] = df_export["cx"].clip(lower=0).round(2)
@@ -1610,6 +1683,9 @@ class LBWDetectionModel:
 
             self.draw_result_hitting(righty)
 
+            
+            self.FINAL_TRAJECTORY_POINTS = apply_pinch_smoothing(self.FINAL_TRAJECTORY_POINTS)
+            
             ## Return Values ##
             return self.masked_video, self.stump_img_path, self.percentageDetections, (
                 self.output_image_path,
