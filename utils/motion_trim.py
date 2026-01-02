@@ -7,8 +7,8 @@ from scipy.ndimage import label
 # ----------------------------
 # CONFIG - PRODUCTION READY
 # ----------------------------
-PRE_FRAMES = 10
-POST_FRAMES = 85
+PRE_FRAMES = 20
+POST_FRAMES = 240
 ROI = (240, 100, 1040, 700)
 SKIP_INITIAL_FRAMES = 0.2
 MOTION_RAMPUP_FRAMES = 20
