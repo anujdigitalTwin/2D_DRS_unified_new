@@ -18,6 +18,7 @@ from utils.track_net_v2.track_net_v2 import collect_data_tracknet_v2
 from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
 # from utils.track_net_v3.tracknet_csv import load_tracknet_v3_csv
 from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
+from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_tracknet_v4_modified
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
 from utils.masker import extract_masked_region_video_and_image
@@ -784,6 +785,9 @@ class LBWDetectionModel:
         elif self.MODEL == "v4":
             print("🔁 Using Run TrackNet v4 pipeline")
             collect_data_tracknet_v4(self, draw_bboxes)
+        elif self.MODEL == "v4_modified":
+            print("🔁 Using Run TrackNet v4 modified pipeline")
+            collect_data_tracknet_v4_modified(self)  
         elif self.MODEL == "yolo":
             print("🔁 Using YOLO  pipeline")
             collect_data_yolo(self, draw_bboxes)
