@@ -6,6 +6,7 @@ from utils.Drs_main import generate_trajectory_video_to_memory, process_drs_deci
 from datetime import datetime
 # from utils.convert_to_720 import _convert_inputs_to_720p
 from contextlib import redirect_stdout, redirect_stderr
+import time
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
@@ -125,7 +126,8 @@ def run_drs_pipeline(
     print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
 
     if MODEL_VERSION == 'all' or return_all:
-        model_versions = ['yolo', 'v2']
+        model_versions = ['v2','v4_modified']
+        # model_versions = ['yolo', 'v2','v3','v4']
     else:
         model_versions = [MODEL_VERSION]
     
@@ -135,6 +137,7 @@ def run_drs_pipeline(
     
     for model_version in model_versions:
         try:
+            model_start = time.perf_counter()
             print(f"🚀 Running DRS Pipeline with model: {model_version}")
             final_video, percentDetection = drs_pipeline(
                 input_video_path=input_video_path,
@@ -144,8 +147,10 @@ def run_drs_pipeline(
                 reviewer=reviewer,
                 model_version=model_version
             )
+            model_end = time.perf_counter()
+            time_taken = model_end - model_start
             print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
-            results_dict[model_version] = (final_video, percentDetection)
+            results_dict[model_version] = (final_video, percentDetection, time_taken)
             
             # Track best model
             if percentDetection > best_percentage:
@@ -154,7 +159,7 @@ def run_drs_pipeline(
         except Exception as e:
             error_msg = f"❌ Model '{model_version}' failed: {str(e)}"
             print(error_msg)
-            results_dict[model_version] = (None, None, str(e))
+            results_dict[model_version] = (None, None, None, str(e))
             continue
     
     if return_all:
