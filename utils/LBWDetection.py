@@ -3,6 +3,7 @@ import json
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 import sys
 import traceback
+import logging
 import torch
 import cv2
 import numpy as np
@@ -16,7 +17,6 @@ from scipy.interpolate import CubicSpline  # FIXED: Added for section-wise splin
 import warnings
 from utils.track_net_v2.track_net_v2 import collect_data_tracknet_v2
 from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
-# from utils.track_net_v3.tracknet_csv import load_tracknet_v3_csv
 from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
 from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_tracknet_v4_modified
 from utils.yolo.yolo_run import collect_data_yolo
@@ -24,6 +24,19 @@ from datetime import datetime
 from utils.masker import extract_masked_region_video_and_image
 from utils.motion_trim import trimmer
 warnings.filterwarnings('ignore')
+
+# Configure the root logger
+logging.basicConfig(
+    level=logging.INFO, # Set the minimum level to log (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(),  # Output logs to the console (stderr by default)
+        # logging.FileHandler("app.log") # Uncomment to also log to a file
+    ]
+)
+
+# Get a logger for the current module
+logger = logging.getLogger(__name__)
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -36,11 +49,25 @@ load_dotenv()
 
 MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")  # default 
 
+def handle_exception_and_logging(func):
+    def wrapper(*args, **kwargs):
+        try:
+            res = func(*args, **kwargs)
+            logger.info(f"Function {func.__name__} executed successfully.")
+            return res
+        except Exception as e:
+            logger.error(f"Error in function {func.__name__}: {str(e)}")
+            traceback_str = ''.join(traceback.format_tb(e.__traceback__))
+            logger.error(f"Traceback:\n{traceback_str}")
+            raise
+    return wrapper
 
+@handle_exception_and_logging
 def mad(x):
     """ Median absolute deviation (robust σ-estimator). """
     return np.median(np.abs(x - np.median(x)))
 
+@handle_exception_and_logging
 def robust_scale(data, method='mad', constant=1.4826):
     """
     Robust scale estimator wrapper (MAD, IQR, Qn, Sn).
@@ -67,6 +94,7 @@ def robust_scale(data, method='mad', constant=1.4826):
             return mad(data)
     return mad(data)  # Fallback
 
+@handle_exception_and_logging
 def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0, scale_method='mad', use_second_candidate=False):
     """
     Detects pitching (apex) and impact (first or second sudden change post-pitch; first overall for full toss).
@@ -74,7 +102,8 @@ def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0,
     Returns: dict with 'pitching_frame', 'impact_frame', 'is_full_toss', 'dynamic_threshold'.
     """
     # Filter for YOLO and no NaNs (already done in pipeline, but reinforce)
-    df = df[df['method'] == 'YOLO'].dropna(subset=['cx', 'cy']).copy()
+    # df = df[df['method'] == 'YOLO'].dropna(subset=['cx', 'cy']).copy()
+    df = df.dropna(subset=['cx', 'cy']).copy()
 
     # Filter out constant regions
     df['cx_diff'] = df['cx'].diff()
@@ -89,12 +118,8 @@ def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0,
     cx = df['cx'].values
     cy = df['cy'].values
 
-    # Smooth data
-    # window_length = min(vel_win, len(cx) // 2 * 2 + 1)
-    # if window_length < 5:
-    #     window_length = 5
     n = len(cx)
-    # For very short tracks, use smaller window
+
     if n <= 7:
         window_length = 3
     elif n <= 15:
@@ -103,6 +128,7 @@ def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0,
         window_length = 7
     else:
         window_length = 9  # good for longer, smooth sequences
+
     # Ensure odd and <= n
     if window_length >= n:
         window_length = n if n % 2 == 1 else n - 1
@@ -164,13 +190,15 @@ def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0,
                 residuals_y = np.abs(pre_cy - y_fit)
         except:
             pass
-
+    
     return {
         'pitching_frame': pitching_frame,
         'impact_frame': impact_frame,
         'is_full_toss': is_full_toss,
         'dynamic_threshold': dynamic_threshold
     }
+
+@handle_exception_and_logging
 def remove_outliers_hybrid(df, xcol='cx', ycol='cy', frame_col='frame',
                         distance_factor=3.0, zscore_thresh=2.5):
     """
@@ -219,6 +247,8 @@ def remove_outliers_hybrid(df, xcol='cx', ycol='cy', frame_col='frame',
     df['is_outlier'] = (too_far_prev | too_far_next)
 
     # --- Helper: safe spline / interp evaluator ---
+
+    @handle_exception_and_logging 
     def safe_fit_eval(frames_pts, cx_pts, cy_pts, frames_eval):
         """
         Try CubicSpline when possible (>=3 unique frames). Otherwise fallback to linear interp
@@ -316,6 +346,7 @@ def remove_outliers_hybrid(df, xcol='cx', ycol='cy', frame_col='frame',
     return df, df['is_outlier']
 
 
+@handle_exception_and_logging
 def apply_pinch_smoothing(df, sharpness=0.8):
     """
     Apply pinch curve smoothing to pandas DataFrame.
@@ -351,6 +382,7 @@ def apply_pinch_smoothing(df, sharpness=0.8):
     
     return result_df
 
+@handle_exception_and_logging 
 def create_pinch_curve(x, y, sharpness=0.8):
     """Core pinch curve function (production optimized)"""
     new_x = x.copy()
@@ -387,35 +419,16 @@ def create_pinch_curve(x, y, sharpness=0.8):
     return new_x, new_y, peak_idx
 
 class LBWDetectionModel:
+    @handle_exception_and_logging 
     def __init__(self):
-                #  input_video_path=None,
-                #  stump_img_path=None,
-                #  output_dir="output",
-                #  yolo_model_path_stump =None,
-                #  yolo_model_path = None,
-                #  tracknet_model_path =None):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    
-        # if yolo_model_path_stump is None:
         yolo_model_path_stump = os.path.join("AI_models", "stump_detection.pt")
-
-        # if yolo_model_path is None:
-        #     yolo_model_path = os.path.join("AI_models", "ball_segmentation.pt")
-
-        # if tracknet_model_path is None:
-        #     tracknet_model_path = os.path.join("AI_models", "model_1.keras")
-
         print("➡ Using Stump Model:", yolo_model_path_stump)
-        # print("➡ Using TrackNet Model:", tracknet_model_path)
-        # # Load models
-        # self.ball_detection_model = YOLO(yolo_model_path).to(self.device)
-        # print("Ball detection Model is:", self.ball_detection_model.info())
         self.stump_detection_model = YOLO(yolo_model_path_stump).to(self.device)
         print("Stump detection Model is:", self.stump_detection_model.info())
         self.stump_img_path = None
         self.input_video_path = None
         self.output_video_path = 'output_video.mp4'
-        self.oops_message_img = 'oops_message.jpeg'
         self.output_dir = None
         self.percentageDetections = 0.0
         self.second_stump_detection = False
@@ -461,23 +474,11 @@ class LBWDetectionModel:
         self.has_ball_below_stump = False  # Cumulative flag for BELOW_STUMP
         self.seaming = None  # Will be computed post-detection
 
-        # New: allow using TrackNet CSV instead of running YOLO
-        # self.use_tracknet_csv = True
-        # self.tracknet_csv_path = None
-        # New: For trajectory splitting
         self.pre_positions = []
         self.post_detected_positions = []
         self.impact_pos = None
-
-
-        # ####################################################################
-        # ####### Model Used      ############################################
-        # from dotenv import load_dotenv
-        # load_dotenv()
-        # MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
-        # print("👉 LBWDetection MODEL_VERSION =", MODEL_VERSION)
-        
-
+       
+    @handle_exception_and_logging
     def detect_and_crop(self, image, class_name='stumps'):
         if self.CROPS == [] or self.TEMP_DIR is None:
             results = self.stump_detection_model(image)[0]
@@ -496,7 +497,7 @@ class LBWDetectionModel:
             return self.CROPS, self.TEMP_DIR
         else:
             return self.CROPS, self.TEMP_DIR
-
+    @handle_exception_and_logging
     def overlay_image(self, background, foreground, coords, alpha=0.5):
         x1, y1, x2, y2 = coords
         resized_fg = cv2.resize(foreground, (x2 - x1, y2 - y1))
@@ -504,7 +505,7 @@ class LBWDetectionModel:
         blended = cv2.addWeighted(roi, 1 - alpha, resized_fg, alpha, 0)
         background[y1:y2, x1:x2] = blended
 
-
+    @handle_exception_and_logging
     def detect_and_draw_boxes_with_overlay(self, image, stump_img, class_name='stumps', draw=False):
         """
         Detects stumps; if draw=True, annotates the image with boxes and lines.
@@ -602,7 +603,7 @@ class LBWDetectionModel:
         return annotated_image
 
 
-
+    @handle_exception_and_logging
     def _draw_ball_bbox_and_conf(self, frame, boxes, masks, confidences, draw_bboxes=True):
         """
         Draws ball bounding boxes and confidence if draw_bboxes=True.
@@ -643,6 +644,7 @@ class LBWDetectionModel:
 
         return frame
 
+    @handle_exception_and_logging
     def _draw_trajectory_lines(self, frame, positions_slice, color=(0, 0, 255)):
         """
         Draws lines connecting consecutive positions in slice (skips None).
@@ -657,6 +659,7 @@ class LBWDetectionModel:
                 frame = cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0)
         return frame
 
+    @handle_exception_and_logging
     def _draw_connection_line(self, frame, start_pos, end_pos, color=(0, 0, 255)):
         """
         Draws single line from start to end pos.
@@ -671,6 +674,7 @@ class LBWDetectionModel:
             frame = cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0)
         return frame
 
+    @handle_exception_and_logging
     def _draw_blue_extension(self, frame, impact_pos, y_limit, color=(255, 0, 0), thickness=7):
         if not impact_pos or y_limit is None:
             return frame
@@ -728,7 +732,8 @@ class LBWDetectionModel:
             pt2 = (int(x_vals[i]), int(y_vals[i]))
             cv2.line(frame, pt1, pt2, color, thickness)
         return frame
-
+    
+    @handle_exception_and_logging
     def preprocess_video(self):
         print("Old Stump image path:", self.stump_img_path)
         self.masked_video, self.stump_img_path = extract_masked_region_video_and_image(self)
@@ -744,14 +749,14 @@ class LBWDetectionModel:
             print("New Stumps detected successfully:", self.DETECTED_BOXES)
         else:
             raise RuntimeError("Stump detection failed. Ensure the stump image is clear and properly framed.")
-        # Trimming video
-        self.input_video_path = trimmer(self)
-        self.masked_video = self.input_video_path
-        print("➡ Trimmed video path:", self.input_video_path)
+        ## Trimming video
+        #self.input_video_path = trimmer(self)
+        #self.masked_video = self.input_video_path
+        #print("➡ Trimmed video path:", self.input_video_path)
         # exit()
         return
 
-
+    @handle_exception_and_logging
     def _collect_data_from_video(self, draw_bboxes=False):
         """
         First pass: Collects all data (frames, positions, flags) without trajectory drawing.
@@ -798,6 +803,7 @@ class LBWDetectionModel:
         print(f"✅ Detection Summary: {len(self.ball_detections_df)} / {self.total_frames} frames ({self.percentageDetections:.2f}%)")
         return
 
+    @handle_exception_and_logging
     def _compute_seaming_and_split_trajectories(self, pitching_frame, impact_frame):
         """
         Split detections into pre- and post-impact trajectories.
@@ -841,6 +847,7 @@ class LBWDetectionModel:
         print("Impact_Pos", self.impact_pos)
         return
 
+    @handle_exception_and_logging
     def render_video_with_trajectories(self, pitching_frame, impact_frame, y_limit=None):
         """
         Second pass: Renders the video with trajectory guidelines.
@@ -964,6 +971,7 @@ class LBWDetectionModel:
 
         out.release()
 
+    @handle_exception_and_logging
     def process_video(self):
         """
         Orchestrates data collection and rendering post-detection.
@@ -987,105 +995,109 @@ class LBWDetectionModel:
             return (False, "Stump detection failed")
 
         # FIXED: Pre-detection smoothing within detection span (no outside addition)
-        original_df = self.ball_detections_df.copy()  # Original detections only
-        num_original = len(original_df)
+        # original_df = self.ball_detections_df.copy()  # Original detections only
+        # num_original = len(original_df)
         
-        if num_original < 2:
-            return (False, "Too few detections for smoothing")
-        # # Integrate outlier removal here
-        # original_df, outliers_removed = remove_outliers_hybrid(original_df)
-        # num_outliers = outliers_removed.sum()
-        # print(f"Removed {num_outliers} outliers using hybrid method")
-        # num_original -= num_outliers  # Update count after removal
+        # if num_original < 2:
+        #     return (False, "Too few detections for smoothing")
+        # # # Integrate outlier removal here
+        # # original_df, outliers_removed = remove_outliers_hybrid(original_df)
+        # # num_outliers = outliers_removed.sum()
+        # # print(f"Removed {num_outliers} outliers using hybrid method")
+        # # num_original -= num_outliers  # Update count after removal
+        # # min_frame = int(original_df['frame'].min())
+        # # max_frame = int(original_df['frame'].max())
+        # # span_frames = max_frame - min_frame + 1
+        # # print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points after outlier removal)")
+
         # min_frame = int(original_df['frame'].min())
         # max_frame = int(original_df['frame'].max())
         # span_frames = max_frame - min_frame + 1
-        # print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points after outlier removal)")
+        # print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
 
-        min_frame = int(original_df['frame'].min())
-        max_frame = int(original_df['frame'].max())
+        # # FIXED: Track original frames for rendering control
+        # self.original_frames = sorted(original_df['frame'].unique().tolist())
+        # print(f"Original YOLO frames: {self.original_frames}")
+
+        # # Create base df_full for span frames (will fill all within span)
+        # span_frames_list = list(range(min_frame, max_frame + 1))
+        # df_full = pd.DataFrame({'frame': span_frames_list})
+
+        # # Merge original to df_full (NaNs for gaps within span)
+        # df_full = df_full.merge(original_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
+        # df_full = df_full.sort_values('frame').reset_index(drop=True)  # FIXED: Ensure ordered for interp/SavGol
+
+        # # FIXED: Fit and evaluate CubicSpline on original for smoothing before detection
+        # orig_sorted = original_df.sort_values('frame').drop_duplicates(subset=['frame'], keep='first')  # FIXED: Drop dups for strict increasing
+        # num_unique = len(orig_sorted)
+        # if num_unique >= 3:
+        #     frames_orig = orig_sorted['frame'].values
+        #     cx_orig = orig_sorted['cx'].values
+        #     cy_orig = orig_sorted['cy'].values
+        #     try:
+        #         if len(np.unique(frames_orig)) == len(frames_orig):  # Confirm strict increasing
+        #             spline_x = CubicSpline(frames_orig, cx_orig)
+        #             spline_y = CubicSpline(frames_orig, cy_orig)
+        #             # FIXED: Always evaluate spline at all frames (override originals for smooth curve, no kinks)
+        #             df_full['cx'] = [spline_x(f) for f in df_full['frame']]
+        #             df_full['cy'] = [spline_y(f) for f in df_full['frame']]
+        #             # Set method='YOLO' for all (smoothed)
+        #             df_full['method'] = 'YOLO'
+        #             smoothing_method = "CubicSpline"
+        #             print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
+        #         else:
+        #             raise ValueError("Frames not strictly increasing after dedup")
+        #     except Exception as e:
+        #         print(f"CubicSpline fit error: {e}, falling back to linear")
+        #         smoothing_method = "linear"
+        # else:
+        #     # Fallback: linear interp within span (now on sorted)
+        #     df_full['cx'] = df_full['cx'].interpolate(method='linear')
+        #     df_full['cy'] = df_full['cy'].interpolate(method='linear')
+        #     # FIXED: Limited ffill/bfill to fill end NaNs (1 step, within span; no extrapolation)
+        #     df_full['cx'] = df_full['cx'].ffill(limit=1).bfill(limit=1)
+        #     df_full['cy'] = df_full['cy'].ffill(limit=1).bfill(limit=1)
+        #     df_full['method'] = df_full['method'].fillna('YOLO')
+        #     smoothing_method = "linear"
+        #     print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
+
+        # # FIXED: Post-spline SavGol filter to reduce kinks (applied after spline for final smoothness)
+        # df_for_detection = df_full.copy()  # Spline-only for accurate peak detection
+        # n_points = len(df_full)
+        # nan_before_savgol = df_full[['cx', 'cy']].isna().sum().sum()
+        # if nan_before_savgol > 0:
+        #     print(f"Warning: {nan_before_savgol} NaNs before SavGol; filling with linear first")
+        #     df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
+        #     df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
+        # if n_points >= 5:  # Min for reasonable SavGol
+        #     window_length = min(11, n_points // 2 * 2 + 1)  # Odd, default 11 or adaptive
+        #     polyorder = 2
+        #     try:
+        #         df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
+        #         df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
+        #         print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
+        #     except Exception as e:
+        #         print(f"SavGol filter error: {e}, skipping")
+        # else:
+        #     print("Skipped SavGol: too few points")
+        # print(df_full)
+        # # FIXED: Check and handle remaining NaNs post-SavGol
+        # nan_after = df_full[['cx', 'cy']].isna().sum().sum()
+        # if nan_after > 0:
+        #     print(f"Warning: {nan_after} NaNs after SavGol at frames: {df_full[df_full['cx'].isna() | df_full['cy'].isna()]['frame'].tolist()}")
+        #     # Fill last resort: mean of non-NaN
+        #     df_full['cx'] = df_full['cx'].fillna(df_full['cx'].mean())
+        #     df_full['cy'] = df_full['cy'].fillna(df_full['cy'].mean())
+        # print(f"Final NaNs in df_full: {df_full[['cx', 'cy']].isna().sum().sum()}")
+
+        # # FIXED: Update ball_detections_df to SavGol-smoothed within-span DF (no dropna, all filled)
+        # self.ball_detections_df = df_full.copy()
+        # print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
+        min_frame = int(self.ball_detections_df['frame'].min())
+        max_frame = int(self.ball_detections_df['frame'].max())
         span_frames = max_frame - min_frame + 1
-        print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
-
-        # FIXED: Track original frames for rendering control
-        self.original_frames = sorted(original_df['frame'].unique().tolist())
-        print(f"Original YOLO frames: {self.original_frames}")
-
-        # Create base df_full for span frames (will fill all within span)
-        span_frames_list = list(range(min_frame, max_frame + 1))
-        df_full = pd.DataFrame({'frame': span_frames_list})
-
-        # Merge original to df_full (NaNs for gaps within span)
-        df_full = df_full.merge(original_df[['frame', 'cx', 'cy', 'method']], on='frame', how='left')
-        df_full = df_full.sort_values('frame').reset_index(drop=True)  # FIXED: Ensure ordered for interp/SavGol
-
-        # FIXED: Fit and evaluate CubicSpline on original for smoothing before detection
-        orig_sorted = original_df.sort_values('frame').drop_duplicates(subset=['frame'], keep='first')  # FIXED: Drop dups for strict increasing
-        num_unique = len(orig_sorted)
-        if num_unique >= 3:
-            frames_orig = orig_sorted['frame'].values
-            cx_orig = orig_sorted['cx'].values
-            cy_orig = orig_sorted['cy'].values
-            try:
-                if len(np.unique(frames_orig)) == len(frames_orig):  # Confirm strict increasing
-                    spline_x = CubicSpline(frames_orig, cx_orig)
-                    spline_y = CubicSpline(frames_orig, cy_orig)
-                    # FIXED: Always evaluate spline at all frames (override originals for smooth curve, no kinks)
-                    df_full['cx'] = [spline_x(f) for f in df_full['frame']]
-                    df_full['cy'] = [spline_y(f) for f in df_full['frame']]
-                    # Set method='YOLO' for all (smoothed)
-                    df_full['method'] = 'YOLO'
-                    smoothing_method = "CubicSpline"
-                    print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
-                else:
-                    raise ValueError("Frames not strictly increasing after dedup")
-            except Exception as e:
-                print(f"CubicSpline fit error: {e}, falling back to linear")
-                smoothing_method = "linear"
-        else:
-            # Fallback: linear interp within span (now on sorted)
-            df_full['cx'] = df_full['cx'].interpolate(method='linear')
-            df_full['cy'] = df_full['cy'].interpolate(method='linear')
-            # FIXED: Limited ffill/bfill to fill end NaNs (1 step, within span; no extrapolation)
-            df_full['cx'] = df_full['cx'].ffill(limit=1).bfill(limit=1)
-            df_full['cy'] = df_full['cy'].ffill(limit=1).bfill(limit=1)
-            df_full['method'] = df_full['method'].fillna('YOLO')
-            smoothing_method = "linear"
-            print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
-
-        # FIXED: Post-spline SavGol filter to reduce kinks (applied after spline for final smoothness)
-        df_for_detection = df_full.copy()  # Spline-only for accurate peak detection
-        n_points = len(df_full)
-        nan_before_savgol = df_full[['cx', 'cy']].isna().sum().sum()
-        if nan_before_savgol > 0:
-            print(f"Warning: {nan_before_savgol} NaNs before SavGol; filling with linear first")
-            df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
-            df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
-        if n_points >= 5:  # Min for reasonable SavGol
-            window_length = min(11, n_points // 2 * 2 + 1)  # Odd, default 11 or adaptive
-            polyorder = 2
-            try:
-                df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
-                df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
-                print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
-            except Exception as e:
-                print(f"SavGol filter error: {e}, skipping")
-        else:
-            print("Skipped SavGol: too few points")
-        print(df_full)
-        # FIXED: Check and handle remaining NaNs post-SavGol
-        nan_after = df_full[['cx', 'cy']].isna().sum().sum()
-        if nan_after > 0:
-            print(f"Warning: {nan_after} NaNs after SavGol at frames: {df_full[df_full['cx'].isna() | df_full['cy'].isna()]['frame'].tolist()}")
-            # Fill last resort: mean of non-NaN
-            df_full['cx'] = df_full['cx'].fillna(df_full['cx'].mean())
-            df_full['cy'] = df_full['cy'].fillna(df_full['cy'].mean())
-        print(f"Final NaNs in df_full: {df_full[['cx', 'cy']].isna().sum().sum()}")
-
-        # FIXED: Update ball_detections_df to SavGol-smoothed within-span DF (no dropna, all filled)
-        self.ball_detections_df = df_full.copy()
-        print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
-
+        print(f"Detection span: frames {min_frame} to {max_frame}")
+        print("Ball Detection Dataframme:",self.ball_detections_df)
         # Detect pitching and impact (now on pre-smoothed DF within span)
         detection_result = detect_pitch_and_impact(
             self.ball_detections_df, 
@@ -1093,7 +1105,7 @@ class LBWDetectionModel:
             vel_win=5, 
             prom_mult=1.0, 
             scale_method='mad',
-            use_second_candidate=True  # Adjust as needed
+            use_second_candidate=False  # Adjust as needed
         )
         
         pitching_frame = detection_result['pitching_frame']
@@ -1172,8 +1184,7 @@ class LBWDetectionModel:
             pitching_frame_for_render = None  # Pass None to signal full toss in render
 
         # Second pass: Render with trajectories (connects smoothed points within span; skips outside, controlled by originals)
-        self.render_video_with_trajectories(pitching_frame_for_render if 'pitching_frame_for_render' in locals() else pitching_frame, impact_frame, y_limit)
-
+        # self.render_video_with_trajectories(pitching_frame_for_render if 'pitching_frame_for_render' in locals() else pitching_frame, impact_frame, y_limit)
         # FIXED: Success if smoothed points exist; for full toss, skip pitching checks (only impact in span)
         if len(self.ball_detections_df) < 3:
             return (False, "Insufficient smoothed points")
@@ -1201,6 +1212,247 @@ class LBWDetectionModel:
 
         return (True, "successfully done")
 
+    @handle_exception_and_logging
+    def smoothing(self):
+        cutoff_frame = (
+            self.PITCH_FRAME
+            if self.PITCH_FRAME is not None
+            else self.IMPACT_FRAME
+        )
+        original_df = self.FINAL_TRAJECTORY_POINTS[self.FINAL_TRAJECTORY_POINTS["frame"] < cutoff_frame].copy()
+        num_original = len(original_df)
+        
+        if num_original < 2:
+            return (False, "Too few detections for smoothing")
+        
+        min_frame = int(original_df['frame'].min())
+        max_frame = int(original_df['frame'].max())
+        span_frames = max_frame - min_frame + 1
+        print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
+    
+        # Track original frames for rendering control
+        self.original_frames = sorted(original_df['frame'].unique().tolist())
+    
+        # Create base df_full for span frames (will fill all within span)
+        span_frames_list = list(range(min_frame, max_frame + 1))
+        df_full = pd.DataFrame({'frame': span_frames_list})
+    
+        # Merge original to df_full (NaNs for gaps within span)
+        df_full = df_full.merge(original_df[['frame', 'cx', 'cy']], on='frame', how='left')
+        df_full = df_full.sort_values('frame').reset_index(drop=True)
+    
+        # Primary smoothing: CubicSpline preferred, linear fallback
+        orig_sorted = original_df.sort_values('frame').drop_duplicates(subset=['frame'], keep='first')
+        num_unique = len(orig_sorted)
+        smoothing_method = "linear"  # Default fallback
+        
+        if num_unique >= 3:
+            frames_orig = orig_sorted['frame'].values
+            cx_orig = orig_sorted['cx'].values
+            cy_orig = orig_sorted['cy'].values
+            try:
+                if len(np.unique(frames_orig)) == len(frames_orig):  # Strict increasing
+                    spline_x = CubicSpline(frames_orig, cx_orig)
+                    spline_y = CubicSpline(frames_orig, cy_orig)
+                    df_full['cx'] = [spline_x(f) for f in df_full['frame']]
+                    df_full['cy'] = [spline_y(f) for f in df_full['frame']]
+                    smoothing_method = "CubicSpline"
+                    print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
+                else:
+                    raise ValueError("Frames not strictly increasing after dedup")
+            except Exception as e:
+                print(f"CubicSpline fit error: {e}, falling back to linear")
+        else:
+            print(f"Insufficient unique points ({num_unique}), using linear")
+    
+        # Fallback/Linear case (handles both insufficient points and spline failure)
+        if smoothing_method == "linear":
+            df_full['cx'] = df_full['cx'].interpolate(method='linear')
+            df_full['cy'] = df_full['cy'].interpolate(method='linear')
+            df_full['cx'] = df_full['cx'].ffill(limit=1).bfill(limit=1)
+            df_full['cy'] = df_full['cy'].ffill(limit=1).bfill(limit=1)
+            print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
+    
+        # Preserve spline-only copy for accurate peak detection
+        df_for_detection = df_full.copy()
+    
+        # Post-smoothing SavGol filter for final refinement
+        n_points = len(df_full)
+        nan_before_savgol = df_full[['cx', 'cy']].isna().sum().sum()
+        if nan_before_savgol > 0:
+            print(f"Warning: {nan_before_savgol} NaNs before SavGol; filling with linear first")
+            df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
+            df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
+        
+        if n_points >= 5:
+            window_length = min(11, n_points // 2 * 2 + 1)  # Odd window
+            polyorder = 2
+            try:
+                df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
+                df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
+                print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
+            except Exception as e:
+                print(f"SavGol filter error: {e}, skipping")
+        else:
+            print("Skipped SavGol: too few points")
+        
+        print(df_full)
+        
+        # Final NaN handling
+        nan_after = df_full[['cx', 'cy']].isna().sum().sum()
+        if nan_after > 0:
+            print(f"Warning: {nan_after} NaNs after SavGol at frames: {df_full[df_full['cx'].isna() | df_full['cy'].isna()]['frame'].tolist()}")
+            df_full['cx'] = df_full['cx'].fillna(df_full['cx'].mean())
+            df_full['cy'] = df_full['cy'].fillna(df_full['cy'].mean())
+        print(f"Final NaNs in df_full: {df_full[['cx', 'cy']].isna().sum().sum()}")
+    
+        # FIXED: Safe update - align indices and assign column-by-column to avoid shape mismatch
+        mask = self.FINAL_TRAJECTORY_POINTS["frame"] < cutoff_frame
+        pre_pitch_indices = self.FINAL_TRAJECTORY_POINTS[mask].index
+        
+        # Ensure df_full has matching length (pad/truncate if needed)
+        if len(df_full) != len(pre_pitch_indices):
+            print(f"Length mismatch: df_full={len(df_full)}, mask={len(pre_pitch_indices)}. Adjusting df_full.")
+            if len(df_full) < len(pre_pitch_indices):
+                # Pad df_full with last values
+                pad_rows = pd.DataFrame({
+                    'frame': range(df_full['frame'].max() + 1, min_frame + len(pre_pitch_indices)),
+                    'cx': [df_full['cx'].iloc[-1]] * (len(pre_pitch_indices) - len(df_full)),
+                    'cy': [df_full['cy'].iloc[-1]] * (len(pre_pitch_indices) - len(df_full))
+                })
+                df_full = pd.concat([df_full, pad_rows], ignore_index=True)
+            else:
+                # Truncate df_full
+                df_full = df_full.iloc[:len(pre_pitch_indices)].reset_index(drop=True)
+        
+        # Assign column-by-column using iloc for safety
+        self.FINAL_TRAJECTORY_POINTS.loc[pre_pitch_indices, 'frame'] = df_full['frame'].values
+        self.FINAL_TRAJECTORY_POINTS.loc[pre_pitch_indices, 'cx'] = df_full['cx'].values
+        self.FINAL_TRAJECTORY_POINTS.loc[pre_pitch_indices, 'cy'] = df_full['cy'].values
+        
+        print(f"Pre-detection DF updated: {len(df_full)} smoothed points in pre-pitch span")
+
+    @handle_exception_and_logging 
+    def smoothing_after(self):
+        cutoff_frame = (
+            self.PITCH_FRAME
+            if self.PITCH_FRAME is not None
+            else self.IMPACT_FRAME
+        )
+        original_df = self.FINAL_TRAJECTORY_POINTS[self.FINAL_TRAJECTORY_POINTS["frame"] > cutoff_frame].copy()
+        num_original = len(original_df)
+        
+        if num_original < 2:
+            return (False, "Too few detections for smoothing")
+        
+        min_frame = int(original_df['frame'].min())
+        max_frame = int(original_df['frame'].max())
+        span_frames = max_frame - min_frame + 1
+        print(f"Detection span: frames {min_frame} to {max_frame} ({num_original} original points)")
+    
+        # Track original frames for rendering control
+        self.original_frames = sorted(original_df['frame'].unique().tolist())
+    
+        # Create base df_full for span frames (will fill all within span)
+        span_frames_list = list(range(min_frame, max_frame + 1))
+        df_full = pd.DataFrame({'frame': span_frames_list})
+    
+        # Merge original to df_full (NaNs for gaps within span)
+        df_full = df_full.merge(original_df[['frame', 'cx', 'cy']], on='frame', how='left')
+        df_full = df_full.sort_values('frame').reset_index(drop=True)
+    
+        # Primary smoothing: CubicSpline preferred, linear fallback
+        orig_sorted = original_df.sort_values('frame').drop_duplicates(subset=['frame'], keep='first')
+        num_unique = len(orig_sorted)
+        smoothing_method = "linear"  # Default fallback
+        
+        if num_unique >= 3:
+            frames_orig = orig_sorted['frame'].values
+            cx_orig = orig_sorted['cx'].values
+            cy_orig = orig_sorted['cy'].values
+            try:
+                if len(np.unique(frames_orig)) == len(frames_orig):  # Strict increasing
+                    spline_x = CubicSpline(frames_orig, cx_orig)
+                    spline_y = CubicSpline(frames_orig, cy_orig)
+                    df_full['cx'] = [spline_x(f) for f in df_full['frame']]
+                    df_full['cy'] = [spline_y(f) for f in df_full['frame']]
+                    smoothing_method = "CubicSpline"
+                    print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
+                else:
+                    raise ValueError("Frames not strictly increasing after dedup")
+            except Exception as e:
+                print(f"CubicSpline fit error: {e}, falling back to linear")
+        else:
+            print(f"Insufficient unique points ({num_unique}), using linear")
+    
+        # Fallback/Linear case (handles both insufficient points and spline failure)
+        if smoothing_method == "linear":
+            df_full['cx'] = df_full['cx'].interpolate(method='linear')
+            df_full['cy'] = df_full['cy'].interpolate(method='linear')
+            df_full['cx'] = df_full['cx'].ffill(limit=1).bfill(limit=1)
+            df_full['cy'] = df_full['cy'].ffill(limit=1).bfill(limit=1)
+            print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
+    
+        # Preserve spline-only copy for accurate peak detection
+        df_for_detection = df_full.copy()
+    
+        # Post-smoothing SavGol filter for final refinement
+        n_points = len(df_full)
+        nan_before_savgol = df_full[['cx', 'cy']].isna().sum().sum()
+        if nan_before_savgol > 0:
+            print(f"Warning: {nan_before_savgol} NaNs before SavGol; filling with linear first")
+            df_full['cx'] = df_full['cx'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
+            df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
+        
+        if n_points >= 5:
+            window_length = min(11, n_points // 2 * 2 + 1)  # Odd window
+            polyorder = 1
+            try:
+                df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
+                df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
+                print(f"Applied SavGol filter: window={window_length}, order={polyorder} on {n_points} points")
+            except Exception as e:
+                print(f"SavGol filter error: {e}, skipping")
+        else:
+            print("Skipped SavGol: too few points")
+        
+        print(df_full)
+        
+        # Final NaN handling
+        nan_after = df_full[['cx', 'cy']].isna().sum().sum()
+        if nan_after > 0:
+            print(f"Warning: {nan_after} NaNs after SavGol at frames: {df_full[df_full['cx'].isna() | df_full['cy'].isna()]['frame'].tolist()}")
+            df_full['cx'] = df_full['cx'].fillna(df_full['cx'].mean())
+            df_full['cy'] = df_full['cy'].fillna(df_full['cy'].mean())
+        print(f"Final NaNs in df_full: {df_full[['cx', 'cy']].isna().sum().sum()}")
+    
+        # FIXED: Safe update - align indices and assign column-by-column to avoid shape mismatch
+        mask = self.FINAL_TRAJECTORY_POINTS["frame"] > cutoff_frame
+        pre_pitch_indices = self.FINAL_TRAJECTORY_POINTS[mask].index
+        
+        # Ensure df_full has matching length (pad/truncate if needed)
+        if len(df_full) != len(pre_pitch_indices):
+            print(f"Length mismatch: df_full={len(df_full)}, mask={len(pre_pitch_indices)}. Adjusting df_full.")
+            if len(df_full) < len(pre_pitch_indices):
+                # Pad df_full with last values
+                pad_rows = pd.DataFrame({
+                    'frame': range(df_full['frame'].max() + 1, min_frame + len(pre_pitch_indices)),
+                    'cx': [df_full['cx'].iloc[-1]] * (len(pre_pitch_indices) - len(df_full)),
+                    'cy': [df_full['cy'].iloc[-1]] * (len(pre_pitch_indices) - len(df_full))
+                })
+                df_full = pd.concat([df_full, pad_rows], ignore_index=True)
+            else:
+                # Truncate df_full
+                df_full = df_full.iloc[:len(pre_pitch_indices)].reset_index(drop=True)
+        
+        # Assign column-by-column using iloc for safety
+        self.FINAL_TRAJECTORY_POINTS.loc[pre_pitch_indices, 'frame'] = df_full['frame'].values
+        self.FINAL_TRAJECTORY_POINTS.loc[pre_pitch_indices, 'cx'] = df_full['cx'].values
+        self.FINAL_TRAJECTORY_POINTS.loc[pre_pitch_indices, 'cy'] = df_full['cy'].values
+        
+        print(f"Pre-detection DF updated: {len(df_full)} smoothed points in pre-pitch span")
+
+    @handle_exception_and_logging 
     def remove_extra_detections(self, object_positions):
         object_positions.reverse()
         prev = float('inf')
@@ -1211,7 +1463,7 @@ class LBWDetectionModel:
         object_positions = object_positions[:ind]
         object_positions.reverse()
         return object_positions
-
+    @handle_exception_and_logging
     def prediction_extention_point(self, detected_boxes, Image, Pitchpoint):
         """
         FIXED: Refined logic for y_limit calculation in LBW projection.
@@ -1279,6 +1531,7 @@ class LBWDetectionModel:
         # print("y_value_from_bottom:", y_value_from_bottom)
         return Image, y_value_from_bottom
     
+    @handle_exception_and_logging 
     def check_point_in_polygon(self, detected_boxes, point):
         # FIXED: Validate and handle short detected_boxes
         if len(detected_boxes) != 2 or len(detected_boxes[0]) != 4 or len(detected_boxes[1]) != 4:
@@ -1317,7 +1570,8 @@ class LBWDetectionModel:
         polygon = np.array(polygon_points, np.int32).reshape((-1, 1, 2))
         result = cv2.pointPolygonTest(polygon, point, False)
         return result
-
+    
+    @handle_exception_and_logging
     def check_point_in_polygon_or_side(self, detected_boxes, point, righty=True):
         # FIXED: Validate and handle short detected_boxes
         if len(detected_boxes) != 2 or len(detected_boxes[0]) != 4 or len(detected_boxes[1]) != 4:
@@ -1357,6 +1611,7 @@ class LBWDetectionModel:
         print("Pitching point is above the base of Batting Stump: Detections are improper")
         return False
 
+    @handle_exception_and_logging
     def hitting_stumps(self, stump_coordinates, point):
         avg_y = [((box[1] + box[3]) / 2) for box in self.DETECTED_BOXES]
         sort_idx = np.argsort(avg_y)
@@ -1385,7 +1640,8 @@ class LBWDetectionModel:
             return "UMPIRE'S CALL"
         else:
             return "MISSING"
-
+        
+    @handle_exception_and_logging
     def draw_result_pitching_impact(self, player = True, umpirecall = False):
         # FIXED: Handle invalid points/stumps gracefully
         if self.IMPACT_POINT is None and self.PITCH_POINT is None:
@@ -1432,7 +1688,7 @@ class LBWDetectionModel:
             print("IMPACT ERROR !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
             self.IMPACT_RESULT = None  # INVALID
 
-            
+    @handle_exception_and_logging    
     def draw_result_hitting(self, player = True, umpirecall = False):
         # FIXED: Handle invalid points/stumps gracefully
         hitting_text = self.hitting_stumps(self.DETECTED_BOXES, self.HITTING_STUMPS or self.IMPACT_POINT)  # Fallback to IMPACT if no extension
@@ -1448,79 +1704,7 @@ class LBWDetectionModel:
         else:
             self.HITTING_RESULT = None
 
-    # def draw_result(self, player = True, umpirecall = False):
-    #     # FIXED: Handle invalid points/stumps gracefully
-    #     if self.IMPACT_POINT is None and self.PITCH_POINT is None:
-    #         print("Skipping draw_result: Missing points")
-    #         return
-
-    #     if len(self.DETECTED_BOXES) != 2:
-    #         print("Skipping draw_result: Invalid stumps")
-    #         return
-
-    #     impact = self.check_point_in_polygon(self.DETECTED_BOXES, self.IMPACT_POINT)
-    #     if self.PITCH_POINT is not None:
-    #         if player == True:
-    #             pitching = self.check_point_in_polygon_or_side(self.DETECTED_BOXES, self.PITCH_POINT, True)
-    #         else:
-    #             pitching = self.check_point_in_polygon_or_side(self.DETECTED_BOXES, self.PITCH_POINT, False)
-    #         pitching_text = pitching
-    #     else:
-    #         pitching_text = "Not Pitching"
-    #     hitting_text = self.hitting_stumps(self.DETECTED_BOXES, self.HITTING_STUMPS or self.IMPACT_POINT)  # Fallback to IMPACT if no extension
-    #     # impact_text = "INLINE" if impact else "OUTSIDE"
-    #     impact_text = "INLINE" if impact == 1 else ("UMPIRE'S CALL" if impact == 0 else "OUTSIDE")
-
-
-
-    #     print(f"Results - Pitching: {pitching_text}, Impact: {impact_text}, Hitting: {hitting_text}")
-
-
-
-
-    #     if pitching_text == "OUTSIDE OFF":
-    #         self.PITCHING_RESULT = 0 
-    #     elif pitching_text == "INLINE":
-    #         self.PITCHING_RESULT = 1
-    #     elif pitching_text == "OUTSIDE LEG":
-    #         self.PITCHING_RESULT = 2
-    #     #elif pitching_text == "UMPIRE'S CALL":
-    #     #    self.PITCHING_RESULT = 3
-    #     else:
-    #         self.PITCHING_RESULT = -1  # INVALID
-        
-    #     if impact_text == "INLINE":
-    #         self.IMPACT_RESULT = 0
-    #     elif impact_text == "OUTSIDE":
-    #         self.IMPACT_RESULT = 1
-    #     elif impact_text == "UMPIRE'S CALL":
-    #         self.IMPACT_RESULT = 2
-    #     else:
-    #         print("IMPACT ERROR !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
-    #         self.IMPACT_RESULT = None  # INVALID
-        
-    #     if hitting_text == "HITTING":
-    #         self.HITTING_RESULT = 0
-    #     elif hitting_text == "MISSING":
-    #         self.HITTING_RESULT = 1
-    #     elif hitting_text == "UMPIRE'S CALL":
-    #         self.HITTING_RESULT = 1
-    #     else:
-    #         self.HITTING_RESULT = None
-        
-    # def check_stumps(self):#, stump_img_path):
-    #     try:
-    #         # self.stump_img_path = stump_img_path
-    #         # FIXED: Reset DETECTED_BOXES before check
-    #         # self.DETECTED_BOXES = []
-    #         self.overlayed_stump_image = self.detect_and_draw_boxes_with_overlay(self.stump_img_path, stump_img=self.stump_img_path, class_name='stumps', draw=False)
-    #         print("Checked DETECTED_BOXES:", self.DETECTED_BOXES)
-    #         if len(self.DETECTED_BOXES) == 2:
-    #             return True
-    #         return False
-    #     except Exception as e:
-    #         return str(e)
-        
+    @handle_exception_and_logging        
     def get_result(self, input_video_path, stump_img_path, output_dir, righty = True, model = 'yolo'):
         try:
             self.MODEL = model
@@ -1558,31 +1742,6 @@ class LBWDetectionModel:
 
             self.preprocess_video()
 
-            # self.FPS = cap.get(cv2.CAP_PROP_FPS)
-            # print(self.input_video_path, " FPS:", self.FPS)
-            # fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-            # # output_path_resized = "resized_video.mp4"
-            # filename = os.path.basename(self.input_video_path)
-            # output_path_resized = "resized_" + filename
-            # output_path_resized = os.path.join(self.output_dir, output_path_resized)    
-            # out = cv2.VideoWriter(output_path_resized, fourcc, self.FPS, (width, height))
-
-            # while True:
-            #     ret, frame = cap.read()
-            #     if not ret or frame is None:
-            #         break
-
-            #     resized_frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
-            #     out.write(resized_frame)
-
-            # cap.release()
-            # out.release()
-            # print("Video resizing completed.")
-            # if not os.path.exists(output_path_resized):
-            #     raise RuntimeError("Resized video was not created successfully.")
-
-            # self.input_video_path = output_path_resized
-
             result = self.process_video()
             # print("Result:", result)total
             if result[0] == False:
@@ -1590,92 +1749,185 @@ class LBWDetectionModel:
 
             #### Draw Results Pitching, Impact  ####
             self.draw_result_pitching_impact(righty)
-          
-            if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
-                # os.makedirs("output", exist_ok=True)
 
-                # Copy essential columns
+            
+            if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
                 df_export = self.ball_detections_df[['frame', 'cx', 'cy']].copy()
                 df_export['predicted'] = 0
-
-                # --- Load or Fallback JSON for Impact & Hitting frames ---
-                # json_path = os.path.join("output", "result_output.json")
-                impact_frame = None
-                hitting_frame = None
-
-                # Prefer reading from self attributes
-                if hasattr(self, "IMPACT_FRAME"):
-                    impact_frame = int(self.IMPACT_FRAME)
-                if hasattr(self, "HITTING_FRAME"):
-                    hitting_frame = int(self.HITTING_FRAME)
-
-                # --- Fallback y_limit if needed ---
-                y_limit = float(getattr(self, "y_limit", 0))
-                print(f"🧩 Impact={impact_frame}, Hitting={hitting_frame}, y_limit={y_limit}")
-
-                # --- Filter and flag trajectory ---
-                if impact_frame is not None:
-                    # ✅ Keep all frames, just flag the predicted ones
+                
+                # Get frame boundaries
+                pitch_frame = int(getattr(self, "PITCH_FRAME", None) or 0)
+                impact_frame = int(getattr(self, "IMPACT_FRAME", None) or 0)
+                
+                # Mark post-impact as predicted
+                if impact_frame:
                     df_export.loc[df_export["frame"] > impact_frame, "predicted"] = 1
-                    print(f"ℹ️ Marked frames > {impact_frame} as predicted (post-impact)")
+                
+                # Determine extension base (PITCH_FRAME range or full trajectory)
+                if pitch_frame:
+                    candidate_frames = df_export[df_export["frame"] >= pitch_frame]
                 else:
-                    print("⚠️ Impact frame not found — defaulting all to predicted=0")
-
-                if hitting_frame is not None:
-                    # ✅ Cut off at hitting frame, but extend to y_limit if needed
-                    df_export = df_export[df_export["frame"] <= hitting_frame]
-                    print(f"✅ Trajectory cut off exactly at hitting frame {hitting_frame}")
-
-                    # --- If final point not close enough to y_limit, add one ---
-                    if not df_export.empty:
-                        last_cy = df_export["cy"].iloc[-1]
-                        if abs(last_cy - y_limit) > 5:  # tolerance pixels
-                            last_cx = df_export["cx"].iloc[-1]
-                            last_frame = int(df_export["frame"].iloc[-1]) + 1
-                            df_export.loc[len(df_export)] = [last_frame, last_cx, y_limit, 1]
-                            print(f"🏁 Extended to stump y_limit={y_limit:.1f} (added frame {last_frame})")
-                elif y_limit > 0:
-                    # ✅ Direction-aware fallback (no hitting frame)
-                    impact_cy = None
-                    if impact_frame is not None and impact_frame in df_export["frame"].values:
-                        impact_cy = float(df_export.loc[df_export["frame"] == impact_frame, "cy"].values[0])
-
-                    if impact_cy is not None:
-                        if impact_cy > y_limit:
-                            df_export = df_export[df_export["cy"] >= y_limit]
-                            print(f"✅ Clamped (upward motion): kept cy ≥ {y_limit}")
-                        else:
-                            df_export = df_export[df_export["cy"] <= y_limit]
-                            print(f"✅ Clamped (downward motion): kept cy ≤ {y_limit}")
+                    candidate_frames = df_export.copy()
+                
+                if candidate_frames.empty:
+                    self.FINAL_TRAJECTORY_POINTS = df_export
+                    return
+                
+                # Get last point for extension
+                last_point = candidate_frames.iloc[-1]
+                last_cx, last_cy, last_frame = last_point['cx'], last_point['cy'], int(last_point['frame'])
+                
+                # Compute velocity
+                dy_per_frame = dx_per_frame = 0
+                if len(candidate_frames) >= 2:
+                    recent = candidate_frames.tail(2)
+                    dx_per_frame = recent['cx'].iloc[-1] - recent['cx'].iloc[-2]
+                    dy_per_frame = recent['cy'].iloc[-1] - recent['cy'].iloc[-2]
+                
+                # --- STUMP BOUNDING BOX (2x stump width) ---
+                # From your stump detection code
+                avg_y = [((box[1] + box[3]) / 2) for box in self.DETECTED_BOXES]
+                sort_idx = np.argsort(avg_y)
+                batting_stump = self.DETECTED_BOXES[sort_idx[0]]
+                
+                stump_x1, stump_y1, stump_x2, stump_y2 = batting_stump
+                stump_center_x = (stump_x1 + stump_x2) / 2
+                stump_width = stump_x2 - stump_x1
+                stump_height = stump_y2 - stump_y1
+                box_width = 1.5 * stump_width  # 2x stump width
+                box_height = 1.5 * stump_height
+                
+                # Define bounding box around stump
+                box_left = stump_center_x - (box_width / 2)
+                box_right = stump_center_x + (box_width / 2)
+                box_top = min(stump_y1, stump_y2) - (box_height / 2)
+                box_bottom = max(stump_y1, stump_y2)
+                
+                print(f"🛡️ Stump box: x=[{box_left:.1f}, {box_right:.1f}], y=[{box_top:.1f}, {box_bottom:.1f}]")
+                
+                # --- EXTEND WITH BOUNDING BOX CHECK ---
+                extended_count = 0
+                for i in range(3):
+                    next_frame = last_frame + (i + 1)
+                    next_cx = last_cx + (dx_per_frame * (i + 1))
+                    next_cy = last_cy + (dy_per_frame * (i + 1))
+                    
+                    # CHECK IF POINT IS WITHIN STUMP BOX
+                    if (box_left <= next_cx <= box_right) and (box_top <= next_cy <= box_bottom):
+                        # Add point
+                        new_row = pd.DataFrame({
+                            'frame': [next_frame], 'cx': [next_cx], 'cy': [next_cy], 'predicted': [1]
+                        })
+                        df_export = pd.concat([df_export, new_row], ignore_index=True)
+                        extended_count += 1
+                        print(f"📈 Added frame {next_frame}: ({next_cx:.1f}, {next_cy:.1f})")
                     else:
-                        df_export = df_export[df_export["cy"] >= y_limit]
-                        print(f"⚠️ Impact cy unknown — default clamp cy ≥ {y_limit}")
+                        print(f"🛑 Stopped at frame {next_frame}: OUTSIDE box ({next_cx:.1f}, {next_cy:.1f})")
+                        break  # Stop extending
+                
+                print(f"✅ Extended {extended_count}/3 points within stump box")
+                
+                df_export.dropna(subset=["cx", "cy"], inplace=True)
+                self.FINAL_TRAJECTORY_POINTS = df_export
 
-                    # Always add stump contact
-                    if not df_export.empty:
-                        last_cx = df_export["cx"].iloc[-1]
-                        last_frame = int(df_export["frame"].iloc[-1]) + 1
-                    else:
-                        last_cx = 0
-                        last_frame = int(impact_frame or 0) + 1
-                    df_export.loc[len(df_export)] = [last_frame, last_cx, y_limit, 1]
-                    print(f"🏁 Added virtual stump contact frame {last_frame}, cy={y_limit}")
+          
+            # if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
+            #     df_export = self.ball_detections_df[['frame', 'cx', 'cy']].copy()
+            #     df_export['predicted'] = 0
+                
+            #     # Get frame boundaries
+            #     pitch_frame = int(getattr(self, "PITCH_FRAME", None) or 0)
+            #     impact_frame = int(getattr(self, "IMPACT_FRAME", None) or 0)
+                
+            #     # Mark post-impact as predicted (for existing detections only)
+            #     if impact_frame:
+            #         df_export.loc[df_export["frame"] > impact_frame, "predicted"] = 1
+                
+            #     # Determine start frame for extension (never filter existing data)
+            #     extend_from_frame = pitch_frame if pitch_frame else 0
+            #     print(f"📍 Extending from frame {extend_from_frame} (PITCH_FRAME={pitch_frame})")
+                
+            #     # --- FIND LAST DETECTED POINT IN TARGET RANGE ---
+            #     if pitch_frame:
+            #         # Use frames >= PITCH_FRAME only for extension base
+            #         candidate_frames = df_export[df_export["frame"] >= pitch_frame]
+            #     else:
+            #         # Use full trajectory
+            #         candidate_frames = df_export.copy()
+                
+            #     if not candidate_frames.empty:
+            #         # Get the LAST detected point in the valid range
+            #         last_point = candidate_frames.iloc[-1]
+            #         last_cx, last_cy, last_frame = last_point['cx'], last_point['cy'], int(last_point['frame'])
+            #         print(f"🎯 Base point: frame {last_frame} ({last_cx:.1f}, {last_cy:.1f})")
+            #     else:
+            #         print("⚠️ No valid points found - skipping extension")
+            #         self.FINAL_TRAJECTORY_POINTS = df_export
+            #         return
+                
+            #     # --- COMPUTE VELOCITY FROM LAST 2 POINTS ---
+            #     dy_per_frame = dx_per_frame = 0
+            #     if len(candidate_frames) >= 2:
+            #         recent = candidate_frames.tail(2)
+            #         dx_per_frame = recent['cx'].iloc[-1] - recent['cx'].iloc[-2]
+            #         dy_per_frame = recent['cy'].iloc[-1] - recent['cy'].iloc[-2]
+            #     print(f"🚀 Velocity: dx={dx_per_frame:.2f}, dy={dy_per_frame:.2f}")
+                
+            #     # --- ADD EXACTLY 3 NEW PREDICTED FRAMES ---
+            #     for i in range(3):
+            #         next_frame = last_frame + (i + 1)
+            #         next_cx = last_cx + (dx_per_frame * (i + 1))
+            #         next_cy = last_cy + (dy_per_frame * (i + 1))
+                    
+            #         # APPEND NEW ROW (never overwrites existing)
+            #         new_row = pd.DataFrame({
+            #             'frame': [next_frame], 
+            #             'cx': [next_cx], 
+            #             'cy': [next_cy], 
+            #             'predicted': [1]
+            #         })
+            #         df_export = pd.concat([df_export, new_row], ignore_index=True)
+            #         print(f"📈 Added frame {next_frame}: ({next_cx:.1f}, {next_cy:.1f})")
+                
+            #     # Minimal cleanup (no filtering of original data)
+            #     df_export.dropna(subset=["cx", "cy"], inplace=True)
+                
+            #     print(f"✅ Final: {len(df_export)} points (added 3 predicted)")
+            #     self.FINAL_TRAJECTORY_POINTS = df_export
 
+
+                df = self.FINAL_TRAJECTORY_POINTS
+
+                # rows with predicted == 1 → keep only first 3
+                pred_1_kept = df[df["predicted"] == 1].head(3)
+                
+                # rows with predicted == 0 → keep all
+                pred_0_kept = df[df["predicted"] == 0]
+                
+                # combine and restore original order
+                self.FINAL_TRAJECTORY_POINTS = (
+                    pd.concat([pred_0_kept, pred_1_kept])
+                      .sort_index()
+                      .reset_index(drop=True)
+                )
+
+
+                print(self.FINAL_TRAJECTORY_POINTS)
 
 
 
                 # --- Sanitize & Save CSV ---
-                df_export.dropna(subset=["cx", "cy"], inplace=True)
-                df_export["cx"] = df_export["cx"].clip(lower=0).round(2)
-                df_export["cy"] = df_export["cy"].clip(lower=0).round(2)
+                # df_export.dropna(subset=["cx", "cy"], inplace=True)
+                # df_export["cx"] = df_export["cx"].clip(lower=0).round(2)
+                # df_export["cy"] = df_export["cy"].clip(lower=0).round(2)
 
-                if not df_export.empty:
-                    last_frame = int(df_export["frame"].iloc[-1])
-                    print(f"🛑 CSV writing stopped at frame {last_frame} (cy={df_export['cy'].iloc[-1]})")
-                else:
-                    print("⚠️ No valid points after filtering!")
+                # if not df_export.empty:
+                #     last_frame = int(df_export["frame"].iloc[-1])
+                #     print(f"🛑 CSV writing stopped at frame {last_frame} (cy={df_export['cy'].iloc[-1]})")
+                # else:
+                #     print("⚠️ No valid points after filtering!")
 
-                self.FINAL_TRAJECTORY_POINTS = df_export
+                # self.FINAL_TRAJECTORY_POINTS = df_export
 
 
             else:
@@ -1688,8 +1940,13 @@ class LBWDetectionModel:
             self.draw_result_hitting(righty)
 
             
-            self.FINAL_TRAJECTORY_POINTS = apply_pinch_smoothing(self.FINAL_TRAJECTORY_POINTS)
-            
+            #self.FINAL_TRAJECTORY_POINTS = apply_pinch_smoothing(self.FINAL_TRAJECTORY_POINTS)
+            self.smoothing()
+            # print("Smoothed FINAL_TRAJECTORY_POINTS:")
+            # print(self.FINAL_TRAJECTORY_POINTS)
+            # self.smoothing_after()
+            print("Smoothed FINAL_TRAJECTORY_POINTS:")
+            print(self.FINAL_TRAJECTORY_POINTS)
             ## Return Values ##
             return self.masked_video, self.stump_img_path, self.percentageDetections, (
                 self.output_image_path,
