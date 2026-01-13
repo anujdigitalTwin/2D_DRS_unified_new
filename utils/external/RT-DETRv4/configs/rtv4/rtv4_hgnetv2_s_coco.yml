@@ -1,0 +1,182 @@
+__include__: [
+  '../dfine/dfine_hgnetv2_s_coco.yml',
+  '../base/rtv4.yml'
+]
+
+output_dir: ./outputs/rtv4_hgnetv2_s_coco
+
+
+###############################################
+# TEACHER MODEL DISABLED
+###############################################
+teacher_model: {}
+
+HybridEncoder:
+  distill_teacher_dim: 0
+
+RTv4Criterion:
+  weight_dict:
+    loss_distill: 0
+  distill_adaptive_params:
+    enabled: False
+
+
+###############################################
+# OPTIMIZER
+###############################################
+optimizer:
+  type: AdamW
+
+  params:
+    -
+      params: '^(?=.*backbone)(?!.*bn).*$'
+      lr: 0.0002
+    -
+      params: '^(?=.*(?:norm|bn)).*$'
+      weight_decay: 0.0
+
+  lr: 0.0004
+  betas: [0.9, 0.999]
+  weight_decay: 0.0001
+
+
+###############################################
+# TRAINING SCHEDULE
+###############################################
+epoches: 132
+flat_epoch: 64
+no_aug_epoch: 12
+
+
+###############################################
+# TRAIN DATALOADER (WITH YOUR NIGHT AUGS)
+###############################################
+train_dataloader:
+  type: DataLoader
+  dataset:
+    type: CocoDetection
+    img_folder: /content/dataset/train/images
+    ann_file: /content/dataset/train/annotations.json
+    return_masks: False
+
+    transforms:
+      type: Compose
+
+      # -------------------------
+      # POLICY BASED AUGMENTATION
+      # -------------------------
+      policy:
+        name: stop_epoch
+        epoch: [4, 64, 120]
+        ops: ['Mosaic']     # keep mosaic rare for scene diversity
+
+      # -------------------------
+      # FIXED + NIGHT AUGS
+      # -------------------------
+      ops:
+        - type: RandomHorizontalFlip
+
+        - type: Resize
+          size: [640, 640]
+
+        - type: SanitizeBoundingBoxes
+          min_size: 1
+
+        # Night brightness/contrast tuning
+        - type: RandomPhotometricDistort
+          brightness_delta: 0.5
+          contrast_range: [0.4, 1.8]
+          saturation_range: [0.6, 1.4]
+          hue_delta: 0.05
+          p: 0.9
+
+        - type: RandomGamma
+          gamma_range: [0.7, 1.6]
+          p: 0.7
+
+        # Motion blur simulation (for fast deliveries)
+        - type: RandomMotionBlur
+          prob: 0.4
+          max_kernel: 15
+          direction: 'random'
+
+        # Sensor noise (night-time high ISO)
+        - type: AdditiveGaussianNoise
+          mean: 0.0
+          std_range: [2.0, 12.0]
+          p: 0.6
+
+        # Slight out-of-focus simulation
+        - type: RandomGaussianBlur
+          prob: 0.35
+          max_ksize: 7
+
+        # Mild affine to match camera jitter
+        - type: RandomAffine
+          degrees: 3
+          translate: [0.02, 0.02]
+          scale: [0.95, 1.05]
+          p: 0.5
+
+        # Gentle color correction
+        - type: ColorJitter
+          brightness: 0.2
+          contrast: 0.2
+          saturation: 0.1
+          hue: 0.02
+          p: 0.5
+
+        # Conservative crop to preserve small ball
+        - type: RandomIoUCrop
+          min_scale: 0.6
+          max_scale: 1.0
+          p: 0.35
+
+        - type: ConvertPILImage
+          dtype: float32
+          scale: True
+
+        - type: ConvertBoxes
+          fmt: cxcywh
+          normalize: True
+
+
+  shuffle: True
+  num_workers: 4
+  drop_last: True
+  collate_fn:
+    type: BatchImageCollateFunction
+    mixup_epochs: [4, 64]
+    stop_epoch: 120
+
+
+###############################################
+# VAL DATALOADER
+###############################################
+val_dataloader:
+  type: DataLoader
+  dataset:
+    type: CocoDetection
+    img_folder: /content/dataset/val/images
+    ann_file: /content/dataset/val/annotations.json
+    return_masks: False
+    transforms:
+      type: Compose
+      ops:
+        - type: Resize
+          size: [640, 640]
+        - type: ConvertPILImage
+          dtype: float32
+          scale: True
+
+  shuffle: False
+  num_workers: 4
+  drop_last: False
+  collate_fn:
+    type: BatchImageCollateFunction
+
+
+###############################################
+# ONE-CLASS DATASET
+###############################################
+num_classes: 1
