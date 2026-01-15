@@ -2092,7 +2092,7 @@ class LBWDetectionModel:
                 box_left = stump_center_x - (box_width / 2)
                 box_right = stump_center_x + (box_width / 2)
                 box_top = stump_top - (box_height / 2)
-                box_bottom = stump_bottom# + (box_height / 2)
+                box_bottom = stump_bottom + (box_height / 2)
                 
                 print(f"🛡️ Stump box: x=[{box_left:.1f}, {box_right:.1f}], y=[{box_top:.1f}, {box_bottom:.1f}]")
                 
