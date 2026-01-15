@@ -1532,7 +1532,7 @@ class LBWDetectionModel:
         if n_points >= 5:
             from scipy.signal import savgol_filter
             window_length = min(11, n_points // 2 * 2 + 1)  # Odd window
-            polyorder = 1
+            polyorder = 2
             try:
                 df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
                 df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
@@ -2066,7 +2066,7 @@ class LBWDetectionModel:
                     df_export.loc[df_export["frame"] > impact_frame, "predicted"] = 1
                 
                 # Determine extension base (PITCH_FRAME range or full trajectory)
-                if pitch_frame:
+                if pitch_frame and pitch_frame != impact_frame:
                     candidate_frames = df_export[df_export["frame"] >= pitch_frame]
                 else:
                     candidate_frames = df_export.copy()
@@ -2074,7 +2074,7 @@ class LBWDetectionModel:
                 if candidate_frames.empty:
                     self.FINAL_TRAJECTORY_POINTS = df_export
                     return
-                
+
                 # --- FIXED STUMP BOUNDING BOX ---
                 avg_y = [((box[1] + box[3]) / 2) for box in self.DETECTED_BOXES]
                 sort_idx = np.argsort(avg_y)
@@ -2127,13 +2127,23 @@ class LBWDetectionModel:
                         vx, vy = 0.0, 0.0
                         
                     return vx, vy
-                
+                def get_robust_velocity_full_toss(frames_df, lookback=5):
+                    print("Using full toss velocities")
+                    vx, vy = get_robust_velocity(frames_df, lookback)  # Get normal velocity
+                    return vx, -abs(vy)  # REVERSE Y DIRECTION (ball heading UP toward stumps)
+                    
+                if not pitch_frame or self.FULL_TOSS_FLAG or pitch_frame == impact_frame:  # Full toss detected (PITCH_FRAME was None)
+                    print("🎾 FULL TOSS: Reversing Y velocity for stump prediction")
+                    velocity_func = get_robust_velocity_full_toss
+                else:
+                    velocity_func = get_robust_velocity
                 extended_count = 0
                 for i in range(3):
                     next_frame = current_frame + 1
                     
                     # 🔥 USE FULL TRAJECTORY HISTORY for velocity
-                    dx_per_frame, dy_per_frame = get_robust_velocity(df_export)
+                    # dx_per_frame, dy_per_frame = get_robust_velocity(df_export)
+                    dx_per_frame, dy_per_frame = velocity_func(candidate_frames)
                     print(f"📊 Robust vel (lookback=5): vx={dx_per_frame:.2f}, vy={dy_per_frame:.2f}")
                     
                     # Predict next position
