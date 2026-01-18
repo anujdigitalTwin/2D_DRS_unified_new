@@ -13,6 +13,7 @@ import shutil
 import math
 import pandas as pd
 from scipy.signal import savgol_filter, find_peaks
+from sklearn.preprocessing import robust_scale
 from scipy.interpolate import CubicSpline  # FIXED: Added for section-wise spline smoothing
 import warnings
 from utils.track_net_v2.track_net_v2 import collect_data_tracknet_v2
@@ -94,166 +95,462 @@ def robust_scale(data, method='mad', constant=1.4826):
             return mad(data)
     return mad(data)  # Fallback
 
+# @handle_exception_and_logging
+# def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0, scale_method='mad', use_second_candidate=False):
+#     """
+#     Detects pitching (apex) and impact (first or second sudden change post-pitch; first overall for full toss).
+#     df: DataFrame with 'frame', 'cx', 'cy', 'method' (filtered for 'YOLO').
+#     Returns: dict with 'pitching_frame', 'impact_frame', 'is_full_toss', 'dynamic_threshold'.
+#     """
+#     # Filter for YOLO and no NaNs (already done in pipeline, but reinforce)
+#     # df = df[df['method'] == 'YOLO'].dropna(subset=['cx', 'cy']).copy()
+#     df = df.dropna(subset=['cx', 'cy']).copy()
+#     cy = df['cy'].values
+#     max_y = np.argmax(cy)
+#     # Filter out constant regions
+#     df['cx_diff'] = df['cx'].diff()
+#     df['cy_diff'] = df['cy'].diff()
+#     df = df[ ~( (df['cx_diff'] == 0) & (df['cy_diff'] == 0) ) ].dropna(subset=['cx_diff', 'cy_diff'])
+#     df = df.drop(['cx_diff', 'cy_diff'], axis=1)
+
+#     if df.empty:
+#         return {'pitching_frame': None, 'impact_frame': None, 'is_full_toss': False, 'dynamic_threshold': 0.0}
+
+#     # print(df)
+#     frames = df['frame'].values
+#     cx = df['cx'].values
+#     cy = df['cy'].values
+#     # max_y = np.argmax(cy)
+
+#     n = len(cx)
+    
+#     cx_smooth = np.zeros_like(cx, dtype=float)
+#     cy_smooth = np.zeros_like(cy, dtype=float)
+    
+#     def get_window(length):
+#         if length <= 7:
+#             w = 3
+#         elif length <= 15:
+#             w = 5
+#         elif length <= 25:
+#             w = 7
+#         else:
+#             w = 9
+#         # ensure odd and valid
+#         if w >= length:
+#             w = length if length % 2 == 1 else length - 1
+#         return max(w, 3)
+    
+#     # -------- Part 1: 0 → max_y (inclusive) --------
+#     len1 = max_y + 1
+#     if len1 >= 3:
+#         w1 = get_window(len1)
+#         cx_smooth[:len1] = savgol_filter(cx[:len1], w1, polyorder=2)
+#         cy_smooth[:len1] = savgol_filter(cy[:len1], w1, polyorder=2)
+#     else:
+#         cx_smooth[:len1] = cx[:len1]
+#         cy_smooth[:len1] = cy[:len1]
+    
+#     # -------- Part 2: max_y → end --------
+#     len2 = n - max_y
+#     if len2 >= 3:
+#         w2 = get_window(len2)
+#         cx_smooth[max_y:] = savgol_filter(cx[max_y:], w2, polyorder=2)
+#         cy_smooth[max_y:] = savgol_filter(cy[max_y:], w2, polyorder=2)
+#     else:
+#         cx_smooth[max_y:] = cx[max_y:]
+#         cy_smooth[max_y:] = cy[max_y:]
+#     # max_y = np.argmax(cy)
+#     # n = len(cx)
+
+#     # if n <= 7:
+#     #     window_length = 3
+#     # elif n <= 15:
+#     #     window_length = 5
+#     # elif n <= 25:
+#     #     window_length = 7
+#     # else:
+#     #     window_length = 9  # good for longer, smooth sequences
+
+#     # # Ensure odd and <= n
+#     # if window_length >= n:
+#     #     window_length = n if n % 2 == 1 else n - 1
+#     # cx_smooth = savgol_filter(cx, window_length=window_length, polyorder=2)
+#     # cy_smooth = savgol_filter(cy, window_length=window_length, polyorder=2)
+#     # print(cx_smooth)
+#     # print(cy_smooth)
+
+
+#     # Pitching detection
+#     peaks, _ = find_peaks(cy_smooth, height=np.percentile(cy_smooth, 80), distance=2)
+#     pitching_frame = None
+#     pitch_idx = 0
+#     for peak_idx in peaks:
+#         if peak_idx + min_decrease_frames < len(cy_smooth):
+#             slice_vals = cy_smooth[peak_idx: peak_idx + min_decrease_frames + 1]
+#             decrease_check = np.all(slice_vals[1:] < slice_vals[:-1])
+#             if decrease_check:
+#                 pitching_frame = int(frames[peak_idx])
+#                 pitch_idx = peak_idx
+#                 break
+
+#     is_full_toss = False
+#     if pitching_frame is None:
+#         max_idx = np.argmax(cy_smooth)
+#         if max_idx + 1 < len(cy_smooth) and cy_smooth[max_idx + 1] < cy_smooth[max_idx]:
+#             pitching_frame = int(frames[max_idx])
+#             pitch_idx = max_idx
+#         else:
+#             pitch_idx = 0
+#             is_full_toss = True
+#     print("Pitch Index", pitch_idx, "Max y obtained at:", max_y)
+#     n = len(cx)
+
+#     if n <= 7:
+#         window_length = 3
+#     elif n <= 15:
+#         window_length = 5
+#     elif n <= 25:
+#         window_length = 7
+#     else:
+#         window_length = 9  # good for longer, smooth sequences
+
+#     # Ensure odd and <= n
+#     if window_length >= n:
+#         window_length = n if n % 2 == 1 else n - 1
+#     cx_smooth = savgol_filter(cx, window_length=window_length, polyorder=1)
+#     cy_smooth = savgol_filter(cy, window_length=window_length, polyorder=1)
+#     # print(cx)
+#     # print(cy)
+#     # Impact detection
+#     raw_disp = np.sqrt(np.diff(cx_smooth)**2 + np.diff(cy_smooth)**2)
+#     print("Raw Displacement:", raw_disp)
+#     scale_est = robust_scale(raw_disp, method=scale_method)
+#     print("After scaling:", scale_est)
+#     dynamic_threshold = np.median(raw_disp) + prom_mult * scale_est
+#     print("Dynamic Thresholds:", dynamic_threshold)
+#     candidates = np.where(raw_disp > dynamic_threshold)[0] + 1
+#     print("Candidates:", candidates)
+#     post_candidates = [c for c in candidates if int(frames[c]) > (pitching_frame or 0)]
+#     # print("Post candidates:", post_candidates)
+    
+#     impact_frame = pitching_frame
+#     if is_full_toss:
+#         if len(candidates) > 0:
+#             impact_frame = int(frames[candidates[0]])
+#     else:
+#         if use_second_candidate and len(post_candidates) >= 2:
+#             impact_frame = int(frames[post_candidates[1]])
+#         else:
+#             if len(post_candidates) >= 1:
+#                 impact_frame = int(frames[post_candidates[0]])
+
+#     # Optional polynomial validation (as before)
+#     if pitch_idx > 2:
+#         try:
+#             pre_frames = frames[:pitch_idx]
+#             pre_cy = cy_smooth[:pitch_idx]
+#             if len(pre_frames) > 2:
+#                 p_y = np.polyfit(pre_frames, pre_cy, 2)
+#                 y_fit = np.polyval(p_y, pre_frames)
+#                 residuals_y = np.abs(pre_cy - y_fit)
+#         except:
+#             pass
+#     if pitching_frame is None or pitching_frame == impact_frame:
+#         is_full_toss = True
+#     return {
+#         'pitching_frame': pitching_frame,
+#         'impact_frame': impact_frame,
+#         'is_full_toss': is_full_toss,
+#         'dynamic_threshold': dynamic_threshold
+#     }
+
 @handle_exception_and_logging
-def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0, scale_method='mad', use_second_candidate=False):
+def detect_pitch_and_impact(
+    df,
+    min_decrease_frames=2,
+    vel_win=None,
+    use_second_candidate = False,
+    prom_mult=1.0,
+    scale_method="mad",
+    jerk_mult=2.0,
+    impact_mode="bat",   # "bounce" or "bat"
+    vy_stable_thresh=-1.0,
+    debug=False,
+):
     """
-    Detects pitching (apex) and impact (first or second sudden change post-pitch; first overall for full toss).
-    df: DataFrame with 'frame', 'cx', 'cy', 'method' (filtered for 'YOLO').
-    Returns: dict with 'pitching_frame', 'impact_frame', 'is_full_toss', 'dynamic_threshold'.
+    Detect pitch (apex) and impact.
+
+    impact_mode:
+        "bounce" → first ground impact (velocity+jerk)
+        "bat"    → first re-acceleration AFTER bounce damping (kinematic), with robust fallbacks
+
+    Returns:
+        {
+            'pitching_frame': int | None,
+            'impact_frame': int | None,
+            'is_full_toss': bool,
+            'pitch_confidence': float,
+            'dynamic_threshold': float
+        }
     """
-    # Filter for YOLO and no NaNs (already done in pipeline, but reinforce)
-    # df = df[df['method'] == 'YOLO'].dropna(subset=['cx', 'cy']).copy()
-    df = df.dropna(subset=['cx', 'cy']).copy()
 
-    # Filter out constant regions
-    df['cx_diff'] = df['cx'].diff()
-    df['cy_diff'] = df['cy'].diff()
-    df = df[ ~( (df['cx_diff'] == 0) & (df['cy_diff'] == 0) ) ].dropna(subset=['cx_diff', 'cy_diff'])
-    df = df.drop(['cx_diff', 'cy_diff'], axis=1)
+    # ------------------------------
+    # 0. Guards
+    # ------------------------------
+    if df is None or len(df) < 5:
+        return _empty_result()
 
-    if df.empty:
-        return {'pitching_frame': None, 'impact_frame': None, 'is_full_toss': False, 'dynamic_threshold': 0.0}
+    # ------------------------------
+    # 1. Clean + single signal
+    # ------------------------------
+    df = df.dropna(subset=["cx", "cy"]).copy()
+    if len(df) < 5:
+        return _empty_result()
 
-    frames = df['frame'].values
-    cx = df['cx'].values
-    cy = df['cy'].values
-    max_y = np.argmax(cy)
+    dxy = df[["cx", "cy"]].diff()
+    df = df[~((dxy["cx"] == 0) & (dxy["cy"] == 0))].dropna()
+    if len(df) < 5:
+        return _empty_result()
+
+    frames = df["frame"].to_numpy()
+    cx = df["cx"].to_numpy()
+    cy = df["cy"].to_numpy()
     n = len(cx)
-    
-    cx_smooth = np.zeros_like(cx, dtype=float)
-    cy_smooth = np.zeros_like(cy, dtype=float)
-    
-    def get_window(length):
-        if length <= 7:
+
+    # ------------------------------
+    # 2. Smooth positions (single pass)
+    # ------------------------------
+    def win(n):
+        if n <= 7:
             w = 3
-        elif length <= 15:
+        elif n <= 15:
             w = 5
-        elif length <= 25:
+        elif n <= 25:
             w = 7
         else:
             w = 9
-        # ensure odd and valid
-        if w >= length:
-            w = length if length % 2 == 1 else length - 1
-        return max(w, 3)
-    
-    # -------- Part 1: 0 → max_y (inclusive) --------
-    len1 = max_y + 1
-    if len1 >= 3:
-        w1 = get_window(len1)
-        cx_smooth[:len1] = savgol_filter(cx[:len1], w1, polyorder=2)
-        cy_smooth[:len1] = savgol_filter(cy[:len1], w1, polyorder=2)
-    else:
-        cx_smooth[:len1] = cx[:len1]
-        cy_smooth[:len1] = cy[:len1]
-    
-    # -------- Part 2: max_y → end --------
-    len2 = n - max_y
-    if len2 >= 3:
-        w2 = get_window(len2)
-        cx_smooth[max_y:] = savgol_filter(cx[max_y:], w2, polyorder=2)
-        cy_smooth[max_y:] = savgol_filter(cy[max_y:], w2, polyorder=2)
-    else:
-        cx_smooth[max_y:] = cx[max_y:]
-        cy_smooth[max_y:] = cy[max_y:]
-    # max_y = np.argmax(cy)
-    # n = len(cx)
+        return max(3, w if w < n else (n if n % 2 else n - 1))
 
-    # if n <= 7:
-    #     window_length = 3
-    # elif n <= 15:
-    #     window_length = 5
-    # elif n <= 25:
-    #     window_length = 7
-    # else:
-    #     window_length = 9  # good for longer, smooth sequences
+    w = win(n)
+    cx_s = savgol_filter(cx, w, polyorder=2)
+    cy_s = savgol_filter(cy, w, polyorder=2)
 
-    # # Ensure odd and <= n
-    # if window_length >= n:
-    #     window_length = n if n % 2 == 1 else n - 1
-    # cx_smooth = savgol_filter(cx, window_length=window_length, polyorder=2)
-    # cy_smooth = savgol_filter(cy, window_length=window_length, polyorder=2)
-    # print(cx_smooth)
-    # print(cy_smooth)
+    # ------------------------------
+    # 3. Pitch detection
+    # ------------------------------
+    peaks, props = find_peaks(
+        cy_s,
+        height=np.percentile(cy_s, 80),
+        distance=2,
+    )
 
-
-    # Pitching detection
-    peaks, _ = find_peaks(cy_smooth, height=np.percentile(cy_smooth, 80), distance=2)
-    pitching_frame = None
-    pitch_idx = 0
-    for peak_idx in peaks:
-        if peak_idx + min_decrease_frames < len(cy_smooth):
-            slice_vals = cy_smooth[peak_idx: peak_idx + min_decrease_frames + 1]
-            decrease_check = np.all(slice_vals[1:] < slice_vals[:-1])
-            if decrease_check:
-                pitching_frame = int(frames[peak_idx])
-                pitch_idx = peak_idx
+    pitch_idx = None
+    peak_strength = 0.0
+    for p in peaks:
+        if p + min_decrease_frames < n:
+            post = cy_s[p : p + min_decrease_frames + 1]
+            if np.all(post[1:] < post[:-1]):
+                pitch_idx = int(p)
+                peak_strength = float(props["peak_heights"][list(peaks).index(p)])
                 break
 
     is_full_toss = False
-    if pitching_frame is None:
-        max_idx = np.argmax(cy_smooth)
-        if max_idx + 1 < len(cy_smooth) and cy_smooth[max_idx + 1] < cy_smooth[max_idx]:
-            pitching_frame = int(frames[max_idx])
+    if pitch_idx is None:
+        max_idx = int(np.argmax(cy_s))
+        if max_idx + 1 < n and cy_s[max_idx + 1] < cy_s[max_idx]:
             pitch_idx = max_idx
+            peak_strength = float(cy_s[max_idx])
         else:
-            pitch_idx = 0
+            pitch_idx = None
             is_full_toss = True
 
-    n = len(cx)
-
-    if n <= 7:
-        window_length = 3
-    elif n <= 15:
-        window_length = 5
-    elif n <= 25:
-        window_length = 7
+    if pitch_idx:
+        pitching_frame = int(frames[pitch_idx])
     else:
-        window_length = 9  # good for longer, smooth sequences
+        pitching_frame = None
 
-    # Ensure odd and <= n
-    if window_length >= n:
-        window_length = n if n % 2 == 1 else n - 1
-    cx_smooth = savgol_filter(cx, window_length=window_length, polyorder=2)
-    cy_smooth = savgol_filter(cy, window_length=window_length, polyorder=2)
+    # ------------------------------
+    # 4. Pitch confidence
+    # ------------------------------
+    # y_range = np.ptp(cy_s) + 1e-6
+    # local_drop = float(cy_s[pitch_idx] - cy_s[min(pitch_idx + min_decrease_frames, n - 1)])
+    # pitch_confidence = float(
+    #     np.clip(0.5 * (peak_strength / y_range) + 0.5 * (local_drop / y_range), 0, 1)
+    # )
+
+    # ------------------------------
+    # 5. Velocity & jerk
+    # ------------------------------
+    vel = np.sqrt(np.diff(cx_s) ** 2 + np.diff(cy_s) ** 2)      # len = n-1
+    jerk = np.abs(np.diff(vel))                                # len = n-2
+    vy = np.diff(cy_s)                                         # len = n-1
+    vx = np.diff(cx_s)
+    def robust_scale(arr, method='mad'):
+        arr = np.asarray(arr)
+        if arr.size == 0:
+            return 0.0
+        if method == 'mad':
+            med = np.median(arr)
+            mad = np.median(np.abs(arr - med))
+            return mad * 1.4826
+        return float(np.std(arr))
+
+    vel_scale = max(robust_scale(vel, method=scale_method), 1e-6)
+    jerk_scale = max(robust_scale(jerk, method=scale_method), 1e-6)
+
+    dynamic_threshold = float(np.median(vel) + prom_mult * vel_scale)
+    jerk_threshold = float(np.median(jerk) + jerk_mult * jerk_scale)
+
+    vel_candidates = np.where(vel > dynamic_threshold)[0] + 1    # map to frame indices in pos arrays
+    jerk_candidates = np.where(jerk > jerk_threshold)[0] + 2
+    # strict validated candidates = intersection (keeps strong events)
+    validated_candidates = sorted(set(vel_candidates).intersection(set(jerk_candidates)))
+
+    # ------------------------------
+    # 6. Vertical stabilization index
+    # ------------------------------
+    stable_idx = None
+    K = 2  # require 2 consecutive stable frames
     
-    # Impact detection
-    raw_disp = np.sqrt(np.diff(cx_smooth)**2 + np.diff(cy_smooth)**2)
-    scale_est = robust_scale(raw_disp, method=scale_method)
-    dynamic_threshold = np.median(raw_disp) + prom_mult * scale_est
+    for i in range(pitch_idx + 1 if pitch_idx else 0, len(vy) - K + 1):
+        if np.all(np.abs(vy[i:i+K]) < 1.0):
+            stable_idx = i + K
+            break
 
-    candidates = np.where(raw_disp > dynamic_threshold)[0] + 1
-    post_candidates = [c for c in candidates if int(frames[c]) > (pitching_frame or 0)]
 
-    impact_frame = pitching_frame
+    # ------------------------------
+    # 7. Impact selection (with robust fallbacks)
+    # ------------------------------
+    impact_idx = None
+
     if is_full_toss:
-        if len(candidates) > 0:
-            impact_frame = int(frames[candidates[0]])
-    else:
-        if use_second_candidate and len(post_candidates) >= 2:
-            impact_frame = int(frames[post_candidates[1]])
-        else:
-            if len(post_candidates) >= 1:
-                impact_frame = int(frames[post_candidates[0]])
-
-    # Optional polynomial validation (as before)
-    if pitch_idx > 2:
-        try:
-            pre_frames = frames[:pitch_idx]
-            pre_cy = cy_smooth[:pitch_idx]
-            if len(pre_frames) > 2:
-                p_y = np.polyfit(pre_frames, pre_cy, 2)
-                y_fit = np.polyval(p_y, pre_frames)
-                residuals_y = np.abs(pre_cy - y_fit)
-        except:
-            pass
+        # Full toss: impact = largest vertical jump near the END
+        abs_dy = np.abs(np.diff(cy_s))  # length n-1
     
+        if abs_dy.size > 0:
+            i = int(np.argmax(abs_dy))
+            impact_idx = i + 1           # <-- CRITICAL FIX
+        else:
+            impact_idx = None
+
+
+    else:
+        if impact_mode == "bounce":
+            post = [c for c in validated_candidates if c > pitch_idx]
+            if post:
+                impact_idx = post[0]
+            else:
+                # fallback to any vel candidate after pitch
+                post2 = [c for c in vel_candidates if c > pitch_idx]
+                impact_idx = post2[0] if post2 else None
+
+        elif impact_mode == "bat":
+            # PRIMARY: kinematic sign-change (choose last negative before sign change)
+            for i in range(pitch_idx + 1, len(vy)):
+                if (vy[i - 1] < 0 and vy[i] > 0) or (vx[i - 1] * vx[i] < 0):
+                    impact_idx = i                    # timestamp at last negative sample (index i)
+                    break
+
+            # SECONDARY: if no sign-change, use validated candidates after stabilized period
+            if impact_idx is None and stable_idx is not None:
+                post = [c for c in validated_candidates if c >= stable_idx]
+                if post:
+                    impact_idx = post[0]
+
+            # TERTIARY: looser fallback — any velocity candidate after stable_idx
+            if impact_idx is None and stable_idx is not None:
+                post = [c for c in vel_candidates if c >= stable_idx]
+                if post:
+                    impact_idx = post[0]
+
+            # QUATERNARY fallback — largest vertical jump AFTER pitch (stricter + pre-jump timestamp)
+            if impact_idx is None:
+                abs_dy = np.abs(np.diff(cy_s))  # length n-1
+                # choose a robust threshold using MAD (stricter)
+                if abs_dy.size > 0:
+                    dy_med = np.median(abs_dy)
+                    dy_mad = np.median(np.abs(abs_dy - dy_med)) * 1.4826
+                    dy_thresh = dy_med + 2.5 * dy_mad   # tune (2.5 recommended)
+
+                    # consider only after 'start' (either stable_idx or pitch_idx+1)
+                    start = stable_idx if stable_idx is not None else (pitch_idx + 1 if pitch_idx is not None else 0)
+                    start = int(start)
+                    if start < 0:
+                        start = 0
+                    if start < len(abs_dy):
+                        post_abs = abs_dy[start:]
+                        # gather candidates that are both big and preceded by downward motion
+                        candidates = []
+                        for rel_i, val in enumerate(post_abs):
+                            i = start + rel_i
+                            # require that vertical velocity just before the jump was downward (vy[i-1] < 0)
+                            # vy has length n-1, and vy[i-1] corresponds to motion before the jump at abs_dy[i]
+                            vy_ok = (i - 1 >= 0 and i - 1 < len(vy) and vy[i - 1] < 0)
+                            if val > dy_thresh and vy_ok:
+                                candidates.append(i)
+                        # if multiple, choose the last (latest) candidate -> more likely bat contact
+                        if candidates:
+                            rel = candidates[-1] - start
+                            # IMPACT TIMESTAMP = the frame BEFORE the jump => pre-jump sample
+                            impact_idx = candidates[-1]  - 1
+                        else:
+                            # fallback: if nothing passes strict test, fall back to the largest post-start jump but still timestamp pre-jump
+                            rel = int(np.argmax(post_abs))
+                            impact_idx = start + rel - 1
+
+
+    # DEFINE impact_frame (ensure not NameError)
+    impact_frame = int(frames[impact_idx]) if (impact_idx is not None and 0 <= impact_idx < len(frames)) else None
+
+    # ------------------------------
+    # 8. Debug plotting (optional)
+    # ------------------------------
+    if debug:
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(3, 1, figsize=(11, 9), sharex=True)
+        ax[0].plot(frames, cy_s, label="cy (smoothed)")
+        ax[0].axvline(frames[pitch_idx], color="g", label="Pitch")
+        if impact_frame is not None:
+            ax[0].axvline(impact_frame, color="r", label="Impact")
+        ax[0].legend()
+        ax[0].set_title("Vertical trajectory")
+
+        ax[1].plot(frames[1:], vel, label="Velocity")
+        ax[1].axhline(dynamic_threshold, linestyle="--", label="Vel threshold")
+        ax[1].legend()
+
+        ax[2].plot(frames[2:], jerk, label="Jerk")
+        ax[2].axhline(jerk_threshold, linestyle="--", label="Jerk threshold")
+        ax[2].legend()
+        plt.tight_layout()
+        plt.show()
+
+    # ------------------------------
+    # 9. Return
+    # ------------------------------
+    if not impact_frame:
+        impact_frame = pitching_frame
+
     return {
-        'pitching_frame': pitching_frame,
-        'impact_frame': impact_frame,
-        'is_full_toss': is_full_toss,
-        'dynamic_threshold': dynamic_threshold
+        "pitching_frame": pitching_frame,
+        "impact_frame": impact_frame,
+        "is_full_toss": is_full_toss,
+        #"pitch_confidence": pitch_confidence,
+        "dynamic_threshold": dynamic_threshold,
     }
+
+
+def _empty_result():
+    return {
+        "pitching_frame": None,
+        "impact_frame": None,
+        "is_full_toss": False,
+        "pitch_confidence": 0.0,
+        "dynamic_threshold": 0.0,
+    }
+
+
 
 @handle_exception_and_logging
 def remove_outliers_hybrid(df, xcol='cx', ycol='cy', frame_col='frame',
@@ -1494,19 +1791,19 @@ class LBWDetectionModel:
             frames_orig = orig_sorted['frame'].values
             cx_orig = orig_sorted['cx'].values
             cy_orig = orig_sorted['cy'].values
-            # try:
-            #     if len(np.unique(frames_orig)) == len(frames_orig):  # Strictly increasing
-            #         from scipy.interpolate import CubicSpline
-            #         spline_x = CubicSpline(frames_orig, cx_orig)
-            #         spline_y = CubicSpline(frames_orig, cy_orig)
-            #         df_full['cx'] = [spline_x(f) for f in df_full['frame']]
-            #         df_full['cy'] = [spline_y(f) for f in df_full['frame']]
-            #         smoothing_method = "CubicSpline"
-            #         print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
-            #     else:
-            #         raise ValueError("Frames not strictly increasing after dedup")
-            # except Exception as e:
-            #     print(f"CubicSpline fit error: {e}, falling back to linear")
+            try:
+                if len(np.unique(frames_orig)) == len(frames_orig):  # Strictly increasing
+                    from scipy.interpolate import CubicSpline
+                    spline_x = CubicSpline(frames_orig, cx_orig)
+                    spline_y = CubicSpline(frames_orig, cy_orig)
+                    df_full['cx'] = [spline_x(f) for f in df_full['frame']]
+                    df_full['cy'] = [spline_y(f) for f in df_full['frame']]
+                    smoothing_method = "CubicSpline"
+                    print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
+                else:
+                    raise ValueError("Frames not strictly increasing after dedup")
+            except Exception as e:
+                print(f"CubicSpline fit error: {e}, falling back to linear")
         else:
             print(f"Insufficient unique points ({num_unique}), using linear")
         

@@ -17,3 +17,4 @@ tensorflow
 statsmodels
 keras
 onnxruntime
+scikit-learn
