@@ -1,11 +1,25 @@
 import os
 import math
 import cv2
+<<<<<<< HEAD
 import json
 import tempfile
 import pandas as pd
 import numpy as np
 from moviepy.editor import VideoFileClip, ImageClip, CompositeVideoClip, vfx
+=======
+from dotenv import load_dotenv
+from utils.LBWDetection import LBWDetectionModel
+from utils.Drs_main import generate_trajectory_video_to_memory, process_drs_decision
+from datetime import datetime
+# from utils.convert_to_720 import _convert_inputs_to_720p
+from contextlib import redirect_stdout, redirect_stderr
+import time
+import sys
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+# with open(log_file, "w") as f, redirect_stdout(f), redirect_stderr(f):
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
 
 # -----------------------------
 # CONFIGURATION
@@ -478,8 +492,74 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
             .resize(scale_factor*2)
             .margin(right=30, top=30, opacity=0)
         )
+<<<<<<< HEAD
         clips.append(sponsor_clip)
         print("🧢 Sponsor logo overlay added.")
+=======
+        input_video_path=new_video
+        stump_img_path=new_stump_image
+        print(f"➡ Updated input video path: {input_video_path}")
+        print(f"➡ Updated stump image path: {stump_img_path}")
+        print("✅ LBW Detection Completed")
+
+        # -----------------------------
+        # STEP 3: TRAJECTORY GENERATION
+        # -----------------------------
+        print("🎥 Generating Trajectory Video...")
+        temp_video_path, og_video_path = generate_trajectory_video_to_memory(
+            input_video_path,
+            stump_img_path,
+            result,
+            decision=umpiresCall,
+            review=reviewer
+        )
+
+        # -----------------------------
+        # STEP 4: FINAL DRS RENDER
+        # -----------------------------
+        print("🎬 Rendering Final DRS Video...")
+        final_video = process_drs_decision(
+            result, temp_video_path, og_video_path,
+            decision=umpiresCall,
+            review=reviewer,
+            output_dir=output_dir
+        )
+
+        print(f"🏁 FINAL VIDEO: {final_video}")
+    return final_video,percentDetection
+
+def run_drs_pipeline(
+    input_video_path: str,
+    stump_img_path: str,
+    batsman_side: bool = True,
+    umpiresCall: int = 0,
+    reviewer: int = 0,
+    return_all: bool = False
+):
+    """
+    Run DRS pipeline for one or all models.
+    
+    Args:
+        return_all: If True, returns dict with all model results. 
+                   If False, returns best video based on detection percentage.
+    
+    Returns:
+        If return_all=False: best_video_path (str)
+        If return_all=True: dict with model_name -> (video_path, percentDetection)
+    """
+    if not os.path.isfile(input_video_path):
+        raise FileNotFoundError(f"Input video file not found: {input_video_path}")
+    if not os.path.isfile(stump_img_path):
+        raise FileNotFoundError(f"Stump image file not found: {stump_img_path}")
+
+    load_dotenv()
+    MODEL_VERSION = os.getenv("MODEL_VERSION", "yolo")
+    print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
+
+    if MODEL_VERSION == 'all' or return_all:
+        model_versions = ['v2','v4_modified']
+        # model_versions = ['yolo', 'v2','v3','v4']
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
     else:
         print(f"⚠️ Sponsor logo not found: {SPONSOR_LOGO}")
 
@@ -490,6 +570,7 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
         if clip:
             clips.append(clip)
     
+<<<<<<< HEAD
 
     # Add overlays
     # print(result)
@@ -546,3 +627,40 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
 
     print(f"✅ Final DRS video created → {output_path}")
     return output_path
+=======
+    results_dict = {}
+    best_video = None
+    best_percentage = -float('inf')
+    
+    for model_version in model_versions:
+        try:
+            model_start = time.perf_counter()
+            print(f"🚀 Running DRS Pipeline with model: {model_version}")
+            final_video, percentDetection = drs_pipeline(
+                input_video_path=input_video_path,
+                stump_img_path=stump_img_path,
+                batsman_side=batsman_side,
+                umpiresCall=umpiresCall,
+                reviewer=reviewer,
+                model_version=model_version
+            )
+            model_end = time.perf_counter()
+            time_taken = model_end - model_start
+            print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
+            results_dict[model_version] = (final_video, percentDetection, time_taken)
+            
+            # Track best model
+            if percentDetection > best_percentage:
+                best_video = final_video
+                best_percentage = percentDetection
+        except Exception as e:
+            error_msg = f"❌ Model '{model_version}' failed: {str(e)}"
+            print(error_msg)
+            results_dict[model_version] = (None, None, None, str(e))
+            continue
+    
+    if return_all:
+        return results_dict
+    else:
+        return best_video
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b

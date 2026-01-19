@@ -72,44 +72,90 @@ def process_pair(video_path, image_path, num, output_dir):
                 reviewer=1,
                 return_all=TEST_ALL_MODELS
             )
-
-            # Handle results based on return_all flag
             if TEST_ALL_MODELS:
-                # results is a dict: {model_name: (video_path, percentDetection) or (None, None, error_msg)}
                 metadata = {}
-                for model_name, result_data in results.items():
-                    # Check if result contains error (3-tuple) or success (2-tuple)
-                    if len(result_data) == 3:  # Error case
-                        video_file, percent, error_msg = result_data
-                        print(f"[error] {model_name} failed: {error_msg}")
-                        metadata[model_name] = {
+                for modelname, model_result in results.items():  # ✅ Unpack dict: modelname -> [video, percent, time]
+                    if len(model_result) == 4:  # Error: [None, None, None, "error msg"]
+                        _, _, _, errormsg = model_result
+                        print(f"error {modelname} failed: {errormsg}")
+                        metadata[modelname] = {
                             "video": None,
-                            "detection_percent": None,
-                            "error": error_msg
+                            "detectionpercent": None,
+                            "timetaken": None,
+                            "error": errormsg
                         }
-                    else:  # Success case
-                        video_file, percent = result_data
-                        if video_file and os.path.exists(video_file):
-                            new_output_path = os.path.join(pair_output_dir, f"output_{model_name}.mp4")
-                            os.replace(video_file, new_output_path)
-                            print(f"[done] {model_name} output saved to: {new_output_path}")
-                            metadata[model_name] = {
-                                "video": f"output_{model_name}.mp4",
-                                "detection_percent": float(percent)
+                    else:  # Success: [videofile, percent, timetaken]
+                        videofile, percent, timetaken = model_result
+                        if videofile and os.path.exists(videofile):
+                            newoutputpath = os.path.join(pair_output_dir, f"output{modelname}.mp4")
+                            os.replace(videofile, newoutputpath)
+                            print(f"done {modelname} output saved to {newoutputpath}")
+                            metadata[modelname] = {
+                                "video": f"output{modelname}.mp4",
+                                "detection_percent": float(percent),
+                                "time_taken": round(timetaken, 3)
                             }
                         else:
-                            print(f"[warn] Output not found for model {model_name}")
-                            metadata[model_name] = {
+                            print(f"warn Output not found for model {modelname}")
+                            metadata[modelname] = {
                                 "video": None,
-                                "detection_percent": None,
+                                "detection_percent": None if percent is None else float(percent),
+                                "time_taken": round(timetaken, 3) if timetaken else None,
                                 "error": "Output not found"
                             }
                 
-                # Save metadata
-                with open(metadata_file, "w", encoding="utf-8") as mf:
+                # Write metadata ONCE after all models
+                with open(metadata_file, 'w', encoding='utf-8') as mf:
                     json.dump(metadata, mf, indent=2)
-                print(f"[info] Metadata saved to: {metadata_file}")
+                print(f"info Metadata saved to {metadata_file}")
                 return metadata
+
+
+            # Handle results based on return_all flag
+            # if TEST_ALL_MODELS:
+            #     # results is a dict: {model_name: (video_path, percentDetection) or (None, None, error_msg)}
+            #     metadata = {}
+            #     for model_name, result_data, time_taken in results.items():
+            #         # Check if result contains error (3-tuple) or success (2-tuple)
+            #         if len(result_data) == 4:  # Error case
+            #             video_file, percent, time_taken, error_msg = result_data
+            #             print(f"[error] {model_name} failed: {error_msg}")
+            #             metadata[model_name] = {
+            #                 "video": None,
+            #                 "detection_percent": None,
+            #                 "time_taken": None,
+            #                 "error": error_msg
+            #             }
+            #         else:  # Success case
+            #             video_file, percent, time_taken = result_data
+            #             if video_file and os.path.exists(video_file):
+            #                 new_output_path = os.path.join(pair_output_dir, f"output_{model_name}.mp4")
+            #                 os.replace(video_file, new_output_path)
+            #                 print(f"[done] {model_name} output saved to: {new_output_path}")
+            #                 metadata[model_name] = {
+            #                     "video": f"output_{model_name}.mp4",
+            #                     "detection_percent": float(percent),
+            #                     "time_taken": round(elapsed, 3)
+            #                 }
+            #             else:
+            #                 print(f"[warn] Output not found for model {model_name}")
+            #                 metadata[model_name] = {
+            #                     "video": None,
+            #                     "detection_percent": None,
+            #                     "time_taken": None,
+            #                     "error": "Output not found"
+            #                 }
+                
+            #     # Save metadata
+            #     with open(metadata_file, "w", encoding="utf-8") as mf:
+            #         json.dump(metadata, mf, indent=2)
+            #     print(f"[info] Metadata saved to: {metadata_file}")
+            #     print(f"DEBUG case {num}: results type={type(results)}, content={results}")
+            #     print(f"DEBUG TESTALLMODELS={TESTALLMODELS}")
+            #     if TESTALLMODELS:
+            #         print(f"DEBUG metadatafile exists after write? {os.path.exists(metadatafile)}")
+
+            #     return metadata
             else:
                 # results is a single video path (best model)
                 best_video_path = results

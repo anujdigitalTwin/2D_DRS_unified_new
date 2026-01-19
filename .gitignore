@@ -21,3 +21,5 @@ utils/motion_trim_old.py
 utils/not_needed/*
 *.jpg
 *.dav
+view_results_og.py
+utils/LBWDetection_backup.py

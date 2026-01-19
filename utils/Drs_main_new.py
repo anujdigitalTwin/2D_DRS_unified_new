@@ -50,7 +50,11 @@ LINE_ALPHA = 0.5  # line overlay transparency
 # -----------------------------
 # PART 1: TRAJECTORY GENERATION (to temp file)
 # -----------------------------
+<<<<<<< HEAD
 def generate_trajectory_video_to_memory(video_path, stump_img_path, result, decision,review):
+=======
+def generate_trajectory_video_to_memory(video_path, stump_img_path, result, decision, review):
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
     (
         output_image_path,
         output_video_path,
@@ -133,8 +137,13 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
     pitching_frame = PITCH_FRAME
     impact_frame = IMPACT_FRAME
 
+<<<<<<< HEAD
     trajectory_pre_pitch = [p for p in trajectory_points if p[0] <= pitching_frame]
     trajectory_till_impact = [p for p in trajectory_points if p[0] <= impact_frame]
+=======
+    trajectory_pre_pitch = [p for p in trajectory_points if pitching_frame and p[0] <= pitching_frame]
+    trajectory_till_impact = [p for p in trajectory_points if impact_frame and p[0] <= impact_frame]
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
 
     px, py = trajectory_pre_pitch[-1][1:3] if trajectory_pre_pitch else (0, 0)
     ix, iy = trajectory_till_impact[-1][1:3] if trajectory_till_impact else (0, 0)
@@ -285,9 +294,15 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
             )
 
             put_ball(frame_out, x2, y2)
+<<<<<<< HEAD
             if fnum2 >= pitching_frame:
                 put_ball(frame_out, px, py)
             if fnum2 >= impact_frame:
+=======
+            if pitching_frame and fnum2 >= pitching_frame:
+                put_ball(frame_out, px, py)
+            if impact_frame and fnum2 >= impact_frame:
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
                 put_ball(frame_out, ix, iy)
 
             hold_last_frame = frame_out
@@ -332,8 +347,12 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
             {"category": "Impact",   "image_index": IMPACT_RESULT, "start_frame": IMPACT_FRAME},
             {"category": "Hitting",  "image_index": HITTING_RESULT, "start_frame": HITTING_FRAME  + IMPACT_FRAME + int(FREEZE_DURATION * VideoFileClip(input_video_path).fps) },     # Re-adjusted for correct visuazlization
             {"category": "Decision", "image_index": decision, "start_frame": 0},
+<<<<<<< HEAD
             
             # {"category": "PlayerReview","image_index": review, "start_frame": 0} # Adjust as needed
+=======
+            {"category": "PlayerReview","image_index": review, "start_frame": 0} 
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
         ]   
     }
     # print(data)
@@ -362,8 +381,12 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     hitting = overlays["Hitting"]["image_index"]
     hitting_frame = overlays["Hitting"]["start_frame"]
     umpire = overlays["Decision"]["image_index"]
+<<<<<<< HEAD
     
     # player_review = overlays["PlayerReview"]["image_index"] # Uncomment if using PlayerReview
+=======
+    player_review = overlays["PlayerReview"]["image_index"]
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
 
     # print(overlays)
     def decision(pitching, impact, hitting):
@@ -374,6 +397,7 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
                 if not hitting:
                     return False
         return True
+<<<<<<< HEAD
     # def decision(pitching, impact, hitting, FULL_TOSS_FLAG=False):
     #     """
     #     True  -> OUT
@@ -398,6 +422,8 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     #     # Safety fallback
     #     return False
 
+=======
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
 
     def review_status(final_decision_bool, umpire_index):
         umpire_bool = True if umpire_index == 1 else False
@@ -414,8 +440,32 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     scale_factor = (frame_w / 1920) * 0.10   # Good baseline for cricket broadcast
     scale_factor = max(0.05, min(scale_factor, 0.20))
 
+<<<<<<< HEAD
 
 
+=======
+    box_a, box_b = max(DETECTED_BOXES, key=lambda stump: stump[1]),min(DETECTED_BOXES, key=lambda stump: stump[1])  # near and far stumps
+    x1a, y1a, x2a, y2a = box_a
+    x1b, y1b, x2b, y2b = box_b
+
+
+    # Compute stump centers
+    near_center_x = int((x1a + x2a) / 2)
+    near_center_y = int((y1a + y2a) / 2)
+    far_center_x  = int((x1b + x2b) / 2)
+    far_center_y  = int((y1b + y2b) / 2)
+
+    # Use near stump as reference for left-side overlays
+    base_x = int(x1a - (x2a - x1a) * 2.0)   # a bit to the left of near stump group
+    base_y = int(y2a - (y2a - y1a) * 0.5)   # vertically mid-to-low
+    spacing = int((y2a - y1a) * 0.35)       # spacing relative to stump height
+    left_shift = int((x2b - x1b))*2
+
+    # Optional: dynamic horizontal offset (based on stump distance)
+    x_offset_dynamic = int(abs(far_center_x - near_center_x) * 0.1)
+ 
+
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
     # ✅ Position map directly from detected stump geometry
     # ✅ Position map directly from detected stump geometry
     position_map = {
@@ -446,6 +496,7 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
         "review result": ["review lost.png", "review retained.png"]
     }
 
+<<<<<<< HEAD
 
     def reviewer_from_umpire(umpire):
         """
@@ -468,6 +519,8 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     # )
 
 ####################################
+=======
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
         # --- Sponsor Overlay ---
     if os.path.exists(SPONSOR_LOGO):
         sponsor_clip = (
@@ -494,6 +547,7 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     # Add overlays
     # print(result)
 
+<<<<<<< HEAD
     # add_overlay("PlayerReview", overlay_files["PlayerReview"][player_review],frame_to_time(overlays["PlayerReview"]["start_frame"]), scale_factor)
 
 
@@ -501,12 +555,20 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
 
     add_overlay("PlayerReview", overlay_files["PlayerReview"][player_review], start_time=0,scale=scale_factor)
 
+=======
+    add_overlay("PlayerReview", overlay_files["PlayerReview"][player_review],frame_to_time(overlays["PlayerReview"]["start_frame"]), scale_factor)
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
     add_overlay("Decision", overlay_files["Decision"][umpire],frame_to_time(overlays["Decision"]["start_frame"]), scale_factor)
 
     if FULL_TOSS_FLAG is True:
         print("🏏 Full toss detected — skipping Pitching overlay.")
         add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame),video_duration), scale_factor)
+<<<<<<< HEAD
         add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame),video_duration), scale_factor)
+=======
+        if impact == 0:
+            add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame),video_duration), scale_factor)
+>>>>>>> 61ca2357985fe397ba9a6de426cc6e849943d85b
         add_overlay("FinalDecision", final_decision_img,clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES),video_duration), scale_factor)
         add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES),video_duration), scale_factor)
 

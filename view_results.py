@@ -9,7 +9,7 @@ OUTPUTS_DIR = os.path.join(BASE_DIR, "output_all")
 
 app = Flask(__name__)
 
-# ---- HTML Template (your version) ----
+# ---- HTML Template ----
 HTML_TEMPLATE = r"""<!doctype html>
 <html lang="en">
 <head>
@@ -83,7 +83,7 @@ HTML_TEMPLATE = r"""<!doctype html>
             flex: 1 1 45%;
             max-width: 45%;
         }
-        /* :white_tick: FORCE EXACTLY TWO VIDEOS PER ROW */
+        /* FORCE EXACTLY TWO VIDEOS PER ROW */
         .model-grid {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
@@ -106,12 +106,19 @@ HTML_TEMPLATE = r"""<!doctype html>
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 8px;
         }
         .model-header .model-name {
             font-size: 1.1em;
             text-transform: uppercase;
         }
         .model-header .detection-percent {
+            font-size: 0.9em;
+            background: #0078FF;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .model-header .time-taken {
             font-size: 0.9em;
             background: #0078FF;
             padding: 2px 6px;
@@ -154,7 +161,7 @@ HTML_TEMPLATE = r"""<!doctype html>
             border-bottom: 2px solid #0078FF;
             padding-bottom: 5px;
         }
-        /* :mobile_phone: MOBILE: SINGLE COLUMN */
+        /* MOBILE: SINGLE COLUMN */
         @media (max-width: 768px) {
             .video-box {
                 max-width: 100%;
@@ -171,13 +178,21 @@ HTML_TEMPLATE = r"""<!doctype html>
 <body>
     <header>
         <div class="section">
-            :zap: DRS Results Viewer
+            ⚡ DRS Results Viewer
         </div>
+
         {% if selected_run %}
         <div class="section case-title">
             Run: {{ selected_run }} | Case {{ current_case['num'] }}
         </div>
         {% endif %}
+
+        {% if time_stats and time_stats['overall_avg'] %}
+        <div class="section">
+            Avg Time (run): {{ "%.3f"|format(time_stats['overall_avg']) }}s
+        </div>
+        {% endif %}
+
         <div class="section">
             <form method="get" action="/" style="margin:0;">
                 <label for="run">Run:</label>
@@ -203,6 +218,7 @@ HTML_TEMPLATE = r"""<!doctype html>
             {% endif %}
         </div>
     </header>
+
     <div class="container">
         {% if selected_run %}
         {% if current_case['input_video'] %}
@@ -217,6 +233,7 @@ HTML_TEMPLATE = r"""<!doctype html>
             </div>
         </div>
         {% endif %}
+
         {% if current_case['model_outputs'] %}
         <div class="section-title">Model Comparisons</div>
         <div class="model-grid">
@@ -229,6 +246,11 @@ HTML_TEMPLATE = r"""<!doctype html>
                         and "%.1f"|format(model_data['detection_percent'])
                         or "N/A" }}%
                     </span>
+                    <span class="time-taken">
+                        {{ model_data['time_taken'] is not none
+                        and "%.3f"|format(model_data['time_taken'])
+                        or "N/A" }}s
+                    </span>
                 </div>
                 {% if model_data['video'] %}
                 <video controls autoplay muted loop playsinline>
@@ -236,7 +258,7 @@ HTML_TEMPLATE = r"""<!doctype html>
                 </video>
                 {% else %}
                 <div style="background:#ddd;padding:20px;border-radius:4px;">
-                    :warning: Video not available
+                    ⚠️ Video not available
                     {% if model_data['error'] %}
                     <br><small>{{ model_data['error'] }}</small>
                     {% endif %}
@@ -246,6 +268,7 @@ HTML_TEMPLATE = r"""<!doctype html>
             {% endfor %}
         </div>
         {% endif %}
+
         {% if current_case['log_file'] %}
         <div style="margin-top:30px;">
             <div class="section-title">Logs</div>
@@ -254,6 +277,7 @@ HTML_TEMPLATE = r"""<!doctype html>
         {% endif %}
         {% endif %}
     </div>
+
     <script>
         window.addEventListener('load', () => {
             document.querySelectorAll('video').forEach(v => {
@@ -265,12 +289,78 @@ HTML_TEMPLATE = r"""<!doctype html>
 </html>
 """
 
-# ---- Helper Function ----
+# ---- Helper: list cases ----
 def get_cases(run_path):
     """Return sorted list of case numbers for a run folder."""
     case_folders = [f for f in os.listdir(run_path) if f.startswith("case_")]
     case_numbers = sorted([f.replace("case_", "") for f in case_folders], key=lambda x: int(x))
     return case_numbers
+
+# ---- Helper: compute time_taken stats ----
+def compute_time_taken_stats(run_folder=None):
+    """
+    Scan output_all[/run_folder]/case_*/metadata.json and compute
+    average time_taken per model and overall.
+    If run_folder is None, consider all test_run_* folders.
+    """
+    if run_folder is None:
+        base = OUTPUTS_DIR
+    else:
+        base = os.path.join(OUTPUTS_DIR, run_folder)
+
+    model_sums = {}    # {model_name: total_time}
+    model_counts = {}  # {model_name: n_samples}
+    overall_sum = 0.0
+    overall_count = 0
+
+    if not os.path.exists(base):
+        return {"per_model": {}, "overall_avg": None, "total_samples": 0}
+
+    # Decide which run folders to scan
+    if run_folder is None:
+        run_folders = [d for d in os.listdir(base) if d.startswith("test_run_")]
+    else:
+        # just the one run
+        run_folders = [run_folder]
+
+    for run in run_folders:
+        run_path = os.path.join(OUTPUTS_DIR, run)
+        if not os.path.isdir(run_path):
+            continue
+
+        case_folders = [d for d in os.listdir(run_path) if d.startswith("case_")]
+        for case in case_folders:
+            metadata_file = os.path.join(run_path, case, "metadata.json")
+            if not os.path.exists(metadata_file):
+                continue
+
+            with open(metadata_file, "r", encoding="utf-8") as f:
+                metadata = json.load(f)
+
+            for model_name, model_data in metadata.items():
+                t = model_data.get("time_taken")
+                if t is None:
+                    continue
+                try:
+                    t = float(t)
+                except (TypeError, ValueError):
+                    continue
+
+                model_sums[model_name] = model_sums.get(model_name, 0.0) + t
+                model_counts[model_name] = model_counts.get(model_name, 0) + 1
+                overall_sum += t
+                overall_count += 1
+
+    per_model_avg = {
+        m: (model_sums[m] / model_counts[m]) for m in model_sums if model_counts[m] > 0
+    }
+    overall_avg = (overall_sum / overall_count) if overall_count > 0 else None
+
+    return {
+        "per_model": per_model_avg,
+        "overall_avg": overall_avg,
+        "total_samples": overall_count
+    }
 
 # ---- Routes ----
 @app.route("/")
@@ -283,7 +373,6 @@ def index():
         return "<h3>No runs found in outputs folder.</h3>"
 
     return show_case(selected_run, "1")
-
 
 @app.route("/run/<run_folder>/<case_num>")
 def show_case(run_folder, case_num):
@@ -306,47 +395,55 @@ def show_case(run_folder, case_num):
 
     # Find matching input video
     input_video = os.path.join("input", f"{case_num}.mp4")
-    
+
     # Find output videos and metadata
     model_outputs = {}
     if os.path.exists(metadata_file):
         # Metadata exists - read it for all models
         with open(metadata_file, "r", encoding="utf-8") as mf:
             metadata = json.load(mf)
-        
+
         for model_name, model_data in metadata.items():
             video_filename = model_data.get("video")
             if video_filename:
                 video_path = os.path.join(run_path, f"case_{case_num}", video_filename)
+
                 if os.path.exists(video_path):
                     model_outputs[model_name] = {
                         "video": video_filename,
                         "video_path": os.path.join("output_all", run_folder, f"case_{case_num}", video_filename),
-                        "detection_percent": model_data.get("detection_percent")
+                        "detection_percent": model_data.get("detection_percent"),
+                        "time_taken": model_data.get("time_taken"),
                     }
                 else:
                     model_outputs[model_name] = {
                         "video": None,
                         "video_path": None,
                         "detection_percent": model_data.get("detection_percent"),
-                        "error": "File not found"
+                        "time_taken": model_data.get("time_taken"),
+                        "error": "File not found",
                     }
             else:
                 model_outputs[model_name] = {
                     "video": None,
                     "video_path": None,
                     "detection_percent": model_data.get("detection_percent"),
+                    "time_taken": model_data.get("time_taken"),
                     "error": model_data.get("error", "Unknown error")
                 }
     else:
         # No metadata file - try to find single output video (legacy single-model mode)
-        output_videos = [f for f in os.listdir(case_dir) if f.endswith(".mp4") and f.startswith("output")]
+        output_videos = [
+            f for f in os.listdir(case_dir)
+            if f.endswith(".mp4") and f.startswith("output")
+        ]
         if output_videos:
             output_video = output_videos[0]
             model_outputs["best"] = {
                 "video": output_video,
                 "video_path": os.path.join("output_all", run_folder, f"case_{case_num}", output_video),
-                "detection_percent": None
+                "detection_percent": None,
+                "time_taken": None
             }
 
     # Read log
@@ -366,15 +463,18 @@ def show_case(run_folder, case_num):
     runs = [f for f in os.listdir(OUTPUTS_DIR) if f.startswith("test_run_")]
     runs.sort(reverse=True)
 
+    # compute stats for this run
+    time_stats = compute_time_taken_stats(run_folder=run_folder)
+
     return render_template_string(
         HTML_TEMPLATE,
         runs=runs,
         selected_run=run_folder,
         current_case=current_case,
         prev_case=prev_case,
-        next_case=next_case
+        next_case=next_case,
+        time_stats=time_stats
     )
-
 
 @app.route("/files/<path:path>")
 def serve_file(path):
@@ -386,26 +486,32 @@ def serve_file(path):
 
 # ---- Main ----
 if __name__ == "__main__":
-  host = os.environ.get("VIEWER_HOST", "0.0.0.0")
-  port = int(os.environ.get("VIEWER_PORT", 5000))
-  print(f"🚀 Launching DRS Viewer at: http://{host}:{port}/")
-  app.run(debug=False, host=host, port=port)
+    host = os.environ.get("VIEWER_HOST", "0.0.0.0")
+    port = int(os.environ.get("VIEWER_PORT", 5000))
+    print(f"🚀 Launching DRS Viewer at: http://{host}:{port}/")
+    app.run(debug=False, host=host, port=port)
 
-
-@app.route('/status')
+@app.route("/status")
 def status():
-  """Return a simple JSON status and list of available runs.
+    """Return a simple JSON status and list of available runs."""
+    try:
+        runs = [f for f in os.listdir(OUTPUTS_DIR) if f.startswith("test_run_")]
+        runs.sort(reverse=True)
+    except Exception:
+        runs = []
+    return jsonify({
+        "status": "ok",
+        "runs_count": len(runs),
+        "runs": runs
+    })
 
-  This endpoint is useful for confirming the server is reachable
-  from other machines and for basic health checks.
-  """
-  try:
-    runs = [f for f in os.listdir(OUTPUTS_DIR) if f.startswith("test_run_")]
-    runs.sort(reverse=True)
-  except Exception:
-    runs = []
-  return jsonify({
-    "status": "ok",
-    "runs_count": len(runs),
-    "runs": runs
-  })
+@app.route("/stats/time")
+def time_stats_endpoint():
+    """
+    Return JSON with average time_taken per model and overall.
+    Optional query param: ?run=test_run_...
+    """
+    run = request.args.get("run")
+    stats = compute_time_taken_stats(run_folder=run) if run else compute_time_taken_stats()
+    return jsonify(stats)
+
