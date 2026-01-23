@@ -2,7 +2,7 @@ import io
 import os
 import json
 import base64
-from typing import List, Literal
+from typing import List, Literal, Optional
 
 import cv2
 import numpy as np
@@ -98,7 +98,8 @@ class PredictResponse(BaseModel):
 class BallTrackMeta(BaseModel):
     batsmen_orientation: Literal['LHB', 'RHB']
     umpire_call: Literal['out', 'not_out']
-    reviewer: Literal['bowler', 'batsman', 'none']
+    # reviewer: Literal['bowler', 'batsman', 'none']
+    # reviewer: Optional[Literal['bowler', 'batsman', 'none']] = "none"
 
 # ---- Endpoints ----
 @app.get("/health")
@@ -161,7 +162,7 @@ async def predict_json(file: UploadFile = File(...), include_image: bool = False
 async def balltracking(
     replay: UploadFile = File(..., description="Replay video file"),
     stump: UploadFile = File(..., description="Stump detection result image (PNG/JPG)"),
-    meta: str = Form(..., description="JSON metadata with batsmen_orientation, umpire_call, reviewer"),
+    meta: str = Form(..., description="JSON metadata with batsmen_orientation, umpire_call"),# reviewer"),
 ):
     # Parse and validate metadata JSON
     try:
@@ -196,16 +197,19 @@ async def balltracking(
     # Map JSON fields to run_drs_pipeline parameters
     batsman_side = True if meta_obj.batsmen_orientation.upper() == "RHB" else False
     umpiresCall  = 0 if meta_obj.umpire_call == "out" else 1
-    reviewer     = 1 if meta_obj.reviewer == "bowler" else 0 if meta_obj.reviewer == "batsman" else 2
+    # reviewer     = 1 if meta_obj.reviewer == "bowler" else 0 if meta_obj.reviewer == "batsman" else 2
+    # reviewer = (1 if meta_obj.reviewer == "bowler"else 0 if meta_obj.reviewer =="batsman"else 2)
 
+    print("Ball Tracking started 1")
     # Call the DRS pipeline
     try:
+        print("Ball Tracking started 2")
         output_video_path = run_drs_pipeline(
             input_video_path=replay_path,
             stump_img_path=stump_path,
             batsman_side=batsman_side,
             umpiresCall=umpiresCall,
-            reviewer=reviewer
+            # reviewer= reviewer
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"DRS pipeline failed: {str(e)}")
