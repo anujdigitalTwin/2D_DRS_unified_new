@@ -708,7 +708,7 @@ def detect_pitch_and_impact(
     start_checking = 0
     print("Current Pitching Frame:",pitching_frame)
     if pitch_idx:
-        if np.abs(cy[pitch_idx] - cy[pitch_idx + 1]) < 5:
+        if np.abs(cy[pitch_idx] - cy[pitch_idx + 1]) < 3:
             start_checking = pitch_idx + 2
             pitch_idx += 1
             pitching_frame = int(frames[pitch_idx])

@@ -69,7 +69,7 @@ def process_pair(video_path, image_path, num, output_dir):
                 stump_img_path=image_path,
                 batsman_side=True,
                 umpiresCall=0,
-                reviewer=1,
+                #reviewer=1,
                 return_all=TEST_ALL_MODELS
             )
             if TEST_ALL_MODELS:
