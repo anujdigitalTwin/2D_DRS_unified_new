@@ -18,3 +18,4 @@ statsmodels
 keras
 onnxruntime
 scikit-learn
+filterpy

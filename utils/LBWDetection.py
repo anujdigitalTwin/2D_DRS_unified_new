@@ -24,6 +24,9 @@ from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
 from utils.masker import extract_masked_region_video_and_image
 from utils.motion_trim import trimmer
+from filterpy.kalman import KalmanFilter
+from scipy.linalg import inv
+from sklearn.covariance import EmpiricalCovariance
 warnings.filterwarnings('ignore')
 
 # Configure the root logger
@@ -94,6 +97,59 @@ def robust_scale(data, method='mad', constant=1.4826):
             warnings.warn("statsmodels not installed; default to MAD")
             return mad(data)
     return mad(data)  # Fallback
+
+@handle_exception_and_logging
+def remove_outliers_kalman_mahalanobis(df, thresh=9.0, min_points=5):
+    """
+    Fixed version: Proper Kalman smoothing + Mahalanobis on residuals.
+    """
+    if len(df) < min_points:
+        return df.copy(), np.ones(len(df), dtype=bool)
+    
+    frames = df['frame'].values
+    pos = np.column_stack([df['cx'].values, df['cy'].values])
+    
+    dt = np.median(np.diff(frames)) if len(frames) > 1 else 1.0
+    
+    # Forward Kalman Filter
+    kf_fwd = KalmanFilter(dim_x=4, dim_z=2)
+    kf_fwd.F = np.array([[1,dt,0,0], [0,1,0,0], [0,0,1,dt], [0,0,0,1]], dtype=float)
+    kf_fwd.H = np.array([[1,0,0,0], [0,0,1,0]], dtype=float)
+    kf_fwd.P *= 100
+    kf_fwd.R = np.eye(2) * 25  # 2D measurement noise
+    kf_fwd.Q = np.eye(4) * 0.1
+    
+    smoothed_fwd = np.zeros_like(pos)
+    kf_fwd.x = np.array([pos[0,0], 0, pos[0,1], 0])
+    
+    for i, z in enumerate(pos):
+        kf_fwd.predict()
+        kf_fwd.update(z)
+        smoothed_fwd[i] = kf_fwd.x[:2]
+    
+    # Simple smoothing: use forward pass (most stable)
+    # Backward pass is complex with filterpy; forward is sufficient for outlier detection
+    smoothed = smoothed_fwd
+    
+    # Residuals: measurement - smoothed state
+    residuals = pos - smoothed
+    
+    # Mahalanobis distance on residuals
+    if len(residuals) < min_points:
+        return df.copy(), np.ones(len(df), dtype=bool)
+    
+    cov = EmpiricalCovariance().fit(residuals)
+    mahal_dist = cov.mahalanobis(residuals)
+    
+    outlier_mask = mahal_dist > thresh
+    df_clean = df[~outlier_mask].copy()
+    df_clean = df_clean.reset_index(drop=True)
+    print(f"Removed {outlier_mask.sum()} outliers (Mahalanobis > {thresh})")
+    # print(f"Frame 19 Mahalanobis: {mahal_dist[15] if len(df) > 15 else 'N/A':.2f}")
+    print(f"Max Mahalanobis: {mahal_dist.max():.2f}")
+    
+    return df_clean, ~outlier_mask
+
 
 # @handle_exception_and_logging
 # def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0, scale_method='mad', use_second_candidate=False):
@@ -265,6 +321,243 @@ def robust_scale(data, method='mad', constant=1.4826):
 #         'dynamic_threshold': dynamic_threshold
 #     }
 
+# @handle_exception_and_logging
+# def detect_pitch_and_impact(
+#     df,
+#     min_decrease_frames=2,
+#     vel_win=None,
+#     use_second_candidate = False,
+#     prom_mult=1.0,
+#     scale_method="mad",
+#     jerk_mult=2.0,
+#     impact_mode="bat",   # "bounce" or "bat"
+#     vy_stable_thresh=-1.0,
+#     debug=False,
+# ):
+#     """
+#     Detect pitch (apex) and impact.
+    
+#     impact_mode:
+#         "bounce" → first ground impact
+#         "bat"    → first re-acceleration AFTER bounce damping (default)
+
+#     Returns:
+#         {
+#             pitching_frame,
+#             impact_frame,
+#             is_full_toss,
+#             pitch_confidence,
+#             dynamic_threshold
+#         }
+#     """
+
+#     # ------------------------------
+#     # 0. Guard
+#     # ------------------------------
+#     if df is None or len(df) < 5:
+#         return _empty_result()
+
+#     # ------------------------------
+#     # 1. Clean + single signal
+#     # ------------------------------
+#     df = df.dropna(subset=["cx", "cy"]).copy()
+
+#     dxy = df[["cx", "cy"]].diff()
+#     df = df[~((dxy["cx"] == 0) & (dxy["cy"] == 0))].dropna()
+
+#     if len(df) < 5:
+#         return _empty_result()
+
+#     frames = df["frame"].to_numpy()
+#     cx = df["cx"].to_numpy()
+#     cy = df["cy"].to_numpy()
+#     n = len(cx)
+
+#     # ------------------------------
+#     # 2. Savitzky–Golay smoothing
+#     # ------------------------------
+#     def win(n):
+#         if n <= 7:
+#             w = 3
+#         elif n <= 15:
+#             w = 5
+#         elif n <= 25:
+#             w = 7
+#         else:
+#             w = 9
+#         return max(3, w if w < n else (n if n % 2 else n - 1))
+
+#     w = win(n)
+#     cx_s = savgol_filter(cx, w, polyorder=2)
+#     cy_s = savgol_filter(cy, w, polyorder=2)
+
+#     # ------------------------------
+#     # 3. Pitch (apex) detection
+#     # ------------------------------
+#     peaks, props = find_peaks(
+#         cy_s,
+#         height=np.percentile(cy_s, 80),
+#         distance=2,
+#     )
+
+#     pitch_idx = None
+#     peak_strength = 0.0
+
+#     for p in peaks:
+#         if p + min_decrease_frames < n:
+#             post = cy_s[p : p + min_decrease_frames + 1]
+#             if np.all(post[1:] < post[:-1]):
+#                 pitch_idx = p
+#                 peak_strength = props["peak_heights"][list(peaks).index(p)]
+#                 break
+
+#     is_full_toss = False
+
+#     if pitch_idx is None:
+#         max_idx = np.argmax(cy_s)
+#         if max_idx + 1 < n and cy_s[max_idx + 1] < cy_s[max_idx]:
+#             pitch_idx = max_idx
+#             peak_strength = cy_s[max_idx]
+#         else:
+#             pitch_idx = 0
+#             is_full_toss = True
+
+#     pitching_frame = int(frames[pitch_idx])
+
+#     # ------------------------------
+#     # 4. Pitch confidence
+#     # ------------------------------
+#     y_range = np.ptp(cy_s) + 1e-6
+#     local_drop = cy_s[pitch_idx] - cy_s[min(pitch_idx + min_decrease_frames, n - 1)]
+
+#     pitch_confidence = float(
+#         np.clip(
+#             0.5 * (peak_strength / y_range)
+#             + 0.5 * (local_drop / y_range),
+#             0,
+#             1,
+#         )
+#     )
+
+#     # ------------------------------
+#     # 5. Velocity + jerk
+#     # ------------------------------
+#     vel = np.sqrt(np.diff(cx_s) ** 2 + np.diff(cy_s) ** 2)
+#     jerk = np.abs(np.diff(vel))
+#     vy = np.diff(cy_s)
+
+#     vel_scale = max(robust_scale(vel, method=scale_method), 1e-6)
+#     jerk_scale = max(robust_scale(jerk, method=scale_method), 1e-6)
+
+#     dynamic_threshold = np.median(vel) + prom_mult * vel_scale
+#     jerk_threshold = np.median(jerk) + jerk_mult * jerk_scale
+
+#     vel_candidates = np.where(vel > dynamic_threshold)[0] + 1
+#     jerk_candidates = np.where(jerk > jerk_threshold)[0] + 2
+
+#     candidates = sorted(set(vel_candidates) & set(jerk_candidates))
+
+#     # ------------------------------
+#     # 6. Vertical stabilization (CRITICAL FIX)
+#     # ------------------------------
+#     stable_idx = None
+#     for i in range(pitch_idx + 1, len(vy)):
+#         if vy[i] > vy_stable_thresh:
+#             stable_idx = i + 1
+#             break
+
+#     # ------------------------------
+#     # 7. Impact selection (FIXED)
+#     # ------------------------------
+#     impact_idx = None
+
+#     if is_full_toss:
+#         impact_idx = candidates[0] if candidates else None
+
+#     else:
+#         if impact_mode == "bounce":
+#             post = [c for c in candidates if c > pitch_idx]
+#             impact_idx = post[0] if post else None
+
+#         elif impact_mode == "bat":
+#             # PRIMARY: kinematic impact (vertical sign change)
+#             for i in range(pitch_idx + 1, len(vy)):
+#                 if vy[i - 1] < 0 and vy[i] > 0:
+#                     impact_idx = i
+#                     break
+#             # FINAL fallback: strongest downward impulse (no rebound case)
+#             # TERTIARY: terminal contact / occlusion impact
+#         if impact_idx is None:
+#             for i in range(pitch_idx + 1, len(cy_s) - 1):
+#                 # near-zero vertical velocity
+#                 if abs(vy[i]) < 1.0:
+#                     # followed by large displacement or frame gap
+#                     dy_next = abs(cy_s[i + 1] - cy_s[i])
+#                     frame_gap = frames[i + 1] - frames[i]
+        
+#                     if dy_next > 30 or frame_gap > 1:
+#                         impact_idx = i
+#                         break
+
+
+
+#             # SECONDARY fallback: jerk/velocity based
+#             if impact_idx is None and stable_idx is not None:
+#                 post = [c for c in candidates if c >= stable_idx]
+#                 impact_idx = post[0] if post else None
+
+#     impact_frame = int(frames[impact_idx]) if impact_idx is not None else None
+
+#     # ------------------------------
+#     # 8. Debug plots
+#     # ------------------------------
+#     if debug:
+#         import matplotlib.pyplot as plt
+
+#         fig, ax = plt.subplots(3, 1, figsize=(11, 9), sharex=True)
+
+#         ax[0].plot(frames, cy_s, label="cy (smoothed)")
+#         ax[0].axvline(frames[pitch_idx], color="g", label="Pitch")
+#         if impact_idx:
+#             ax[0].axvline(frames[impact_idx], color="r", label="Impact")
+#         ax[0].legend()
+#         ax[0].set_title("Vertical trajectory")
+
+#         ax[1].plot(frames[1:], vel, label="Velocity")
+#         ax[1].axhline(dynamic_threshold, linestyle="--", label="Vel threshold")
+#         ax[1].legend()
+
+#         ax[2].plot(frames[2:], jerk, label="Jerk")
+#         ax[2].axhline(jerk_threshold, linestyle="--", label="Jerk threshold")
+#         ax[2].legend()
+
+#         plt.tight_layout()
+#         plt.show()
+
+#     # ------------------------------
+#     # 9. Return
+#     # ------------------------------
+#     if not impact_frame:
+#         impact_frame = pitching_frame
+#     return {
+#         "pitching_frame": pitching_frame,
+#         "impact_frame": impact_frame,
+#         "is_full_toss": is_full_toss,
+#         "pitch_confidence": pitch_confidence,
+#         "dynamic_threshold": float(dynamic_threshold),
+#     }
+
+
+# def _empty_result():
+#     return {
+#         "pitching_frame": None,
+#         "impact_frame": None,
+#         "is_full_toss": False,
+#         "pitch_confidence": 0.0,
+#         "dynamic_threshold": 0.0,
+#     }
+
+
 @handle_exception_and_logging
 def detect_pitch_and_impact(
     df,
@@ -412,12 +705,22 @@ def detect_pitch_and_impact(
     # ------------------------------
     stable_idx = None
     K = 2  # require 2 consecutive stable frames
-    
-    for i in range(pitch_idx + 1 if pitch_idx else 0, len(vy) - K + 1):
+    start_checking = 0
+    print("Current Pitching Frame:",pitching_frame)
+    if pitch_idx:
+        if np.abs(cy[pitch_idx] - cy[pitch_idx + 1]) < 5:
+            start_checking = pitch_idx + 2
+            pitch_idx += 1
+            pitching_frame = int(frames[pitch_idx])
+            print("New Pitching Frame:",pitching_frame)
+        else:
+            start_checking = pitch_idx + 1
+    print("Checking starts at: ",frames[start_checking])
+    for i in range(start_checking, len(vy) - K + 1):
         if np.all(np.abs(vy[i:i+K]) < 1.0):
             stable_idx = i + K
             break
-
+    print("Stable_idx: ", stable_idx)
 
     # ------------------------------
     # 7. Impact selection (with robust fallbacks)
@@ -437,32 +740,34 @@ def detect_pitch_and_impact(
 
     else:
         if impact_mode == "bounce":
-            post = [c for c in validated_candidates if c > pitch_idx]
+            post = [c for c in validated_candidates if c > start_checking]
             if post:
                 impact_idx = post[0]
             else:
                 # fallback to any vel candidate after pitch
-                post2 = [c for c in vel_candidates if c > pitch_idx]
+                post2 = [c for c in vel_candidates if c > start_checking]
                 impact_idx = post2[0] if post2 else None
 
         elif impact_mode == "bat":
             # PRIMARY: kinematic sign-change (choose last negative before sign change)
-            for i in range(pitch_idx + 1, len(vy)):
+            for i in range(start_checking, len(vy)):
                 if (vy[i - 1] < 0 and vy[i] > 0) or (vx[i - 1] * vx[i] < 0):
-                    impact_idx = i                    # timestamp at last negative sample (index i)
+                    impact_idx = i + 1                   # timestamp at last negative sample (index i)
+                    print("Primary Impact Detected:", frames[impact_idx])
                     break
-
+            
             # SECONDARY: if no sign-change, use validated candidates after stabilized period
             if impact_idx is None and stable_idx is not None:
                 post = [c for c in validated_candidates if c >= stable_idx]
                 if post:
                     impact_idx = post[0]
-
+                    print("Secondary Impact Detected:", frames[impact_idx])
             # TERTIARY: looser fallback — any velocity candidate after stable_idx
             if impact_idx is None and stable_idx is not None:
                 post = [c for c in vel_candidates if c >= stable_idx]
                 if post:
                     impact_idx = post[0]
+                    print("Tertiary Impact Detected:", frames[impact_idx])
 
             # QUATERNARY fallback — largest vertical jump AFTER pitch (stricter + pre-jump timestamp)
             if impact_idx is None:
@@ -471,10 +776,12 @@ def detect_pitch_and_impact(
                 if abs_dy.size > 0:
                     dy_med = np.median(abs_dy)
                     dy_mad = np.median(np.abs(abs_dy - dy_med)) * 1.4826
-                    dy_thresh = dy_med + 2.5 * dy_mad   # tune (2.5 recommended)
+                    dy_thresh = dy_med + 0.5 * dy_mad   # tune (2.5 recommended)
 
                     # consider only after 'start' (either stable_idx or pitch_idx+1)
-                    start = stable_idx if stable_idx is not None else (pitch_idx + 1 if pitch_idx is not None else 0)
+                    start = stable_idx if stable_idx is not None else start_checking# if pitch_idx is not None else 0)
+                    print("Stable_idx: ", stable_idx)
+                    print("Start:", start)
                     start = int(start)
                     if start < 0:
                         start = 0
@@ -483,23 +790,30 @@ def detect_pitch_and_impact(
                         # gather candidates that are both big and preceded by downward motion
                         candidates = []
                         for rel_i, val in enumerate(post_abs):
-                            i = start + rel_i
+                            i = start + rel_i + 1
+                            print(f"Index {i}, abs_dy: {val}, dy_thresh: {dy_thresh}")
                             # require that vertical velocity just before the jump was downward (vy[i-1] < 0)
                             # vy has length n-1, and vy[i-1] corresponds to motion before the jump at abs_dy[i]
                             vy_ok = (i - 1 >= 0 and i - 1 < len(vy) and vy[i - 1] < 0)
                             if val > dy_thresh and vy_ok:
                                 candidates.append(i)
                         # if multiple, choose the last (latest) candidate -> more likely bat contact
+                        print(candidates)
                         if candidates:
                             rel = candidates[-1] - start
                             # IMPACT TIMESTAMP = the frame BEFORE the jump => pre-jump sample
-                            impact_idx = candidates[-1]  - 1
+                            # if  candidates[-1] - 1 in  candidates:
+                            #     impact_idx = candidates[-1] - 1
+                            # else:
+                            impact_idx = candidates[-1] - 1
+                            if np.sqrt((cy[impact_idx] - cy[candidates[-1]])**2 + (cx[impact_idx] - cx[candidates[-1]])**2) < 30:
+                                 impact_idx = candidates[-1]
+                            print("Impact Index", impact_idx)
                         else:
                             # fallback: if nothing passes strict test, fall back to the largest post-start jump but still timestamp pre-jump
                             rel = int(np.argmax(post_abs))
                             impact_idx = start + rel - 1
-
-
+                        print("Quaternary Impact Detected:", frames[impact_idx])
     # DEFINE impact_frame (ensure not NameError)
     impact_frame = int(frames[impact_idx]) if (impact_idx is not None and 0 <= impact_idx < len(frames)) else None
 
@@ -1447,11 +1761,15 @@ class LBWDetectionModel:
         # # FIXED: Update ball_detections_df to SavGol-smoothed within-span DF (no dropna, all filled)
         # self.ball_detections_df = df_full.copy()
         # print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
+        #### Filter Outliers #####
+        self.ball_detections_df,_ = remove_outliers_kalman_mahalanobis(self.ball_detections_df)
+        print("After Outlier removal:", self.ball_detections_df)
         min_frame = int(self.ball_detections_df['frame'].min())
         max_frame = int(self.ball_detections_df['frame'].max())
         span_frames = max_frame - min_frame + 1
         print(f"Detection span: frames {min_frame} to {max_frame}")
-        print("Ball Detection Dataframme:",self.ball_detections_df)
+        # print("Ball Detection Dataframe:",self.ball_detections_df)
+        
         # Detect pitching and impact (now on pre-smoothed DF within span)
         detection_result = detect_pitch_and_impact(
             self.ball_detections_df, 
@@ -1829,7 +2147,7 @@ class LBWDetectionModel:
         if n_points >= 5:
             from scipy.signal import savgol_filter
             window_length = min(11, n_points // 2 * 2 + 1)  # Odd window
-            polyorder = 2
+            polyorder = 1
             try:
                 df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
                 df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
@@ -2342,7 +2660,7 @@ class LBWDetectionModel:
             # print("Result:", result)total
             if result[0] == False:
                 return result[1]
-
+            
             #### Draw Results Pitching, Impact  ####
             self.draw_result_pitching_impact(righty)
             
