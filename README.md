@@ -141,3 +141,22 @@ This project is for educational and experimental purposes. Ensure compliance wit
 For questions or contributions, feel free to reach out.
 
 ---
+
+## Service-to-Service Authentication (Auth Server OAuth Client Credentials)
+
+This repository includes a production-oriented service authentication layer under `service_auth/`.
+It acquires a **service access token** (not a user token) using **OAuth Client Credentials** and
+stores it **only in memory**, refreshing automatically before expiry.
+
+### Required environment variables
+
+- `AUTH_SERVER_BASE_URL` (example: `https://auth.example.com`)
+- `SERVICE_CLIENT_ID`
+- `SERVICE_CLIENT_SECRET`
+- `SERVICE_TOKEN_REFRESH_SKEW_SECONDS` (optional, default: `300`)
+- `OAUTH_GRANT_TYPE` (optional, default: `client_credentials`)
+
+### Sample endpoint
+
+The FastAPI app (`app.py`) exposes `GET /auth-server/health`, which calls the external Auth Server:
+`GET {AUTH_SERVER_BASE_URL}/api/auth/health` using the service token to demonstrate the flow works.

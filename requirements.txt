@@ -12,6 +12,7 @@ scipy
 moviepy==1.0.3
 Pillow
 requests
+httpx
 parse
 tensorflow
 statsmodels
