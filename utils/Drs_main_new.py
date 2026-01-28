@@ -401,13 +401,14 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
 
     def review_status(final_decision_bool, umpire_index):
         umpire_bool = True if umpire_index == 1 else False
-        return "review retained.png" if final_decision_bool != umpire_bool else "review lost.png"
+        return ["review retained.png",False] if final_decision_bool != umpire_bool else ["review lost.png",True]
 
     DECISION_OFFSET_FRAMES = 2
     REVIEW_OFFSET_FRAMES = 2
     final_decision_bool = decision(pitching, impact, hitting)
     final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
-    review_result_img = review_status(final_decision_bool, umpire)
+    review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire)
+    print("Review lapse flag:", review_lapse_flag)
     # ------------------------------------------------------
 
     frame_w, frame_h = video.size
@@ -545,4 +546,4 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     slow_clip.write_videofile(output_path, codec="libx264", audio_codec="aac", fps=10)
 
     print(f"✅ Final DRS video created → {output_path}")
-    return output_path
+    return output_path, review_lapse_flag
