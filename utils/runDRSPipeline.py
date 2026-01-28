@@ -99,7 +99,7 @@ def drs_pipeline(
         # STEP 4: FINAL DRS RENDER
         # -----------------------------
         print("🎬 Rendering Final DRS Video...")
-        final_video = process_drs_decision(
+        final_video,review_lapse_flag = process_drs_decision(
             result, temp_video_path, og_video_path,
             decision=umpiresCall,
             # review=reviewer,
@@ -107,7 +107,7 @@ def drs_pipeline(
         )
 
         print(f"🏁 FINAL VIDEO: {final_video}")
-    return final_video,percentDetection
+    return final_video,percentDetection, review_lapse_flag
 
 def run_drs_pipeline(
     input_video_path: str,
@@ -151,7 +151,7 @@ def run_drs_pipeline(
         try:
             model_start = time.perf_counter()
             print(f"🚀 Running DRS Pipeline with model: {model_version}")
-            final_video, percentDetection = drs_pipeline(
+            final_video, percentDetection, review_lapse_flag = drs_pipeline(
                 input_video_path=input_video_path,
                 stump_img_path=stump_img_path,
                 batsman_side=batsman_side,
@@ -177,4 +177,4 @@ def run_drs_pipeline(
     if return_all:
         return results_dict
     else:
-        return best_video
+        return best_video,review_lapse_flag

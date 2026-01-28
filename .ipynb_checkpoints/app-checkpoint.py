@@ -1,0 +1,291 @@
+import io
+import os
+import json
+import base64
+from typing import List, Literal, Optional
+
+import cv2
+import numpy as np
+##########################
+from fastapi.requests import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+import traceback
+#######################
+
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form
+from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
+from pydantic import BaseModel, ValidationError
+from ultralytics import YOLO
+from utils.runDRSPipeline import run_drs_pipeline  # Make sure this imports your function correctly
+
+# Load environment variables from .env
+from dotenv import load_dotenv
+load_dotenv()
+
+# ---- Minimal config ----
+MODEL_PATH = os.getenv("MODEL_PATH", "stump_detection.pt")
+CONF_THRESH = float(os.getenv("CONF_THRESH", "0.25"))
+IOU_THRESH  = float(os.getenv("IOU_THRESH", "0.45"))
+
+# Base folder for saving uploads from the dummy endpoint
+DATA_ROOT = os.getenv("DATA_ROOT", os.path.join(os.getcwd(), "data"))
+BALLTRACK_DIR = os.path.join(DATA_ROOT, "balltracking")
+
+# Load once at startup
+model = YOLO(MODEL_PATH)
+app = FastAPI(title="Stump Detection API", version="1.0.0")
+
+# ---- Helpers ----
+def _decode_upload(file_bytes: bytes) -> np.ndarray:
+    arr = np.frombuffer(file_bytes, dtype=np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None:
+        raise HTTPException(status_code=400, detail="Invalid image. Use PNG or JPG.")
+    return img  # BGR
+
+def _encode_jpeg(img_bgr: np.ndarray) -> bytes:
+    ok, buf = cv2.imencode(".jpg", img_bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:
+        raise HTTPException(status_code=500, detail="Failed to encode JPEG")
+    return buf.tobytes()
+
+def _run_inference(img_bgr: np.ndarray):
+    return model.predict(
+        source=img_bgr,
+        conf=CONF_THRESH,
+        iou=IOU_THRESH,
+        verbose=False
+    )
+
+def _ensure_dir(path: str) -> str:
+    os.makedirs(path, exist_ok=True)
+    return path
+
+def _timestamp() -> str:
+    # yyyy-mm-dd_hh-mm-ss-ms
+    import datetime
+    return datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")
+
+def _safe_name(name: str) -> str:
+    # Minimal filename sanitizer
+    return "".join(c for c in name if c.isalnum() or c in ("-", "_", ".", " ")).strip()
+
+async def _save_uploadfile(dst_path: str, up: UploadFile) -> str:
+    # Save UploadFile to disk
+    contents = await up.read()
+    with open(dst_path, "wb") as f:
+        f.write(contents)
+    return dst_path
+
+# ---- Schemas ----
+class Box(BaseModel):
+    x1: float; y1: float; x2: float; y2: float
+    conf: float
+    cls: int
+    label: str
+
+class PredictResponse(BaseModel):
+    width: int
+    height: int
+    boxes: List[Box]
+    model: str
+    conf_threshold: float
+    iou_threshold: float
+    image_base64_jpeg: str | None = None  # optional
+
+# Metadata model for balltracking dummy endpoint
+class BallTrackMeta(BaseModel):
+    batsmen_orientation: Literal['LHB', 'RHB']
+    umpire_call: Literal['out', 'not_out']
+    # reviewer: Literal['bowler', 'batsman', 'none']
+    # reviewer: Optional[Literal['bowler', 'batsman', 'none']] = "none"
+
+# ---- Endpoints ----
+@app.get("/health")
+def health():
+    return {"ok": True, "model": MODEL_PATH}
+
+@app.post("/predict/image")
+async def predict_image(file: UploadFile = File(...)):
+    file_bytes = await file.read()
+    img_bgr = _decode_upload(file_bytes)
+
+    r = _run_inference(img_bgr)[0]
+    annotated_bgr = r.plot()
+    jpeg_bytes = _encode_jpeg(annotated_bgr)
+    return StreamingResponse(io.BytesIO(jpeg_bytes), media_type="image/jpeg")
+
+@app.post("/predict/json", response_model=PredictResponse)
+async def predict_json(file: UploadFile = File(...), include_image: bool = False):
+    file_bytes = await file.read()
+    img_bgr = _decode_upload(file_bytes)
+    h, w = img_bgr.shape[:2]
+
+    r = _run_inference(img_bgr)[0]
+    boxes_out: List[Box] = []
+    names = r.names
+
+    if r.boxes is not None and len(r.boxes) > 0:
+        b = r.boxes
+        xyxy = b.xyxy.cpu().numpy()
+        conf = b.conf.cpu().numpy()
+        cls  = b.cls.cpu().numpy().astype(int)
+        for (x1, y1, x2, y2), c, k in zip(xyxy, conf, cls):
+            boxes_out.append(Box(
+                x1=float(x1), y1=float(y1), x2=float(x2), y2=float(y2),
+                conf=float(c), cls=int(k), label=names.get(int(k), str(k))
+            ))
+
+    resp = PredictResponse(
+        width=w, height=h,
+        boxes=boxes_out,
+        model=os.path.basename(MODEL_PATH),
+        conf_threshold=CONF_THRESH,
+        iou_threshold=IOU_THRESH,
+        image_base64_jpeg=None
+    )
+
+    if include_image:
+        annotated = r.plot()
+        jpeg_bytes = _encode_jpeg(annotated)
+        resp.image_base64_jpeg = base64.b64encode(jpeg_bytes).decode("utf-8")
+
+    return resp
+
+# ---- Dummy balltracking endpoint ----
+# Accepts: multipart/form-data with fields:
+#   replay: UploadFile (video)
+#   stump: UploadFile (image/png or image/jpg)
+#   meta: str (JSON string matching BallTrackMeta)
+@app.post("/balltracking")
+async def balltracking(
+    replay: UploadFile = File(..., description="Replay video file"),
+    stump: UploadFile = File(..., description="Stump detection result image (PNG/JPG)"),
+    meta: str = Form(..., description="JSON metadata with batsmen_orientation, umpire_call"),# reviewer"),
+):
+    # Parse and validate metadata JSON
+    try:
+        meta_dict = json.loads(meta)
+        meta_obj = BallTrackMeta(**meta_dict)
+    except (json.JSONDecodeError, ValidationError) as e:
+        raise HTTPException(status_code=400, detail=f"Invalid meta JSON: {str(e)}")
+
+    # Prepare destination folder
+    _ensure_dir(BALLTRACK_DIR)
+    batch_dir = _ensure_dir(os.path.join(BALLTRACK_DIR, _timestamp()))
+    # Construct filenames, preserving original extensions when possible
+    replay_ext = os.path.splitext(replay.filename or "")[1] or ".mp4"
+    stump_ext  = os.path.splitext(stump.filename or "")[1] or ".png"
+
+    replay_name = _safe_name(f"replay{replay_ext}")
+    stump_name  = _safe_name(f"stump_detection_result{stump_ext}")
+    meta_name   = "payload.json"
+
+    replay_path = os.path.join(batch_dir, replay_name)
+    stump_path  = os.path.join(batch_dir, stump_name)
+    meta_path   = os.path.join(batch_dir, meta_name)
+
+    # Save files
+    await _save_uploadfile(replay_path, replay)
+    await _save_uploadfile(stump_path, stump)
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump(meta_obj.dict(), f, indent=2)
+
+    print("[balltracking] payload:", meta_obj.dict(), flush=True)
+
+    # Map JSON fields to run_drs_pipeline parameters
+    batsman_side = True if meta_obj.batsmen_orientation.upper() == "RHB" else False
+    umpiresCall  = 0 if meta_obj.umpire_call == "out" else 1
+    # reviewer     = 1 if meta_obj.reviewer == "bowler" else 0 if meta_obj.reviewer == "batsman" else 2
+    # reviewer = (1 if meta_obj.reviewer == "bowler"else 0 if meta_obj.reviewer =="batsman"else 2)
+
+    print("Ball Tracking started 1")
+    # Call the DRS pipeline
+    try:
+        print("Ball Tracking started 2")
+        output_video_path, review_lapse_flag = run_drs_pipeline(
+            input_video_path=replay_path,
+            stump_img_path=stump_path,
+            batsman_side=batsman_side,
+            umpiresCall=umpiresCall,
+            # reviewer= reviewer
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"DRS pipeline failed: {str(e)}")
+
+    print("[balltracking] output_path:", output_video_path, flush=True)
+
+    # Verify output video exists
+    if not os.path.exists(output_video_path):
+        raise HTTPException(status_code=500, detail=f"Output video not found at: {output_video_path}")
+
+    # Prepare JSON metadata to include in response headers
+    response_metadata = {
+        "ok": True,
+        "saved_dir": batch_dir,
+        "files": {
+            "replay": replay_name,
+            "stump_detection_result": stump_name,
+            "meta_json": meta_name,
+        },
+        "meta": meta_obj.dict(),
+        "output_video": output_video_path
+    }
+
+    # Return video file with JSON metadata in headers
+    return FileResponse(
+        path=output_video_path,
+        media_type="video/mp4",
+        filename=os.path.basename(output_video_path),
+        headers={
+            "X-Response-Metadata": json.dumps(response_metadata),
+            "X-Review-Lapse-Flag": str(review_lapse_flag).lower(),
+            "Content-Disposition": f'attachment; filename="{os.path.basename(output_video_path)}"'
+        }
+    )
+
+
+# ==============================
+# Global Exception Handlers
+# ==============================
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "ok": False,
+            "error": exc.detail,
+            "path": str(request.url)
+        }
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={
+            "ok": False,
+            "error": "Validation error",
+            "details": exc.errors(),
+            "path": str(request.url)
+        }
+    )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    # Print full error in server logs
+    traceback.print_exc()
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "ok": False,
+            "error": "Internal server error",
+            "message": str(exc),
+            "path": str(request.url)
+        }
+    )

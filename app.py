@@ -204,7 +204,7 @@ async def balltracking(
     # Call the DRS pipeline
     try:
         print("Ball Tracking started 2")
-        output_video_path = run_drs_pipeline(
+        output_video_path, review_lapse_flag = run_drs_pipeline(
             input_video_path=replay_path,
             stump_img_path=stump_path,
             batsman_side=batsman_side,
@@ -240,6 +240,7 @@ async def balltracking(
         filename=os.path.basename(output_video_path),
         headers={
             "X-Response-Metadata": json.dumps(response_metadata),
+            "X-Review-Lapse-Flag": str(review_lapse_flag).lower(),
             "Content-Disposition": f'attachment; filename="{os.path.basename(output_video_path)}"'
         }
     )
