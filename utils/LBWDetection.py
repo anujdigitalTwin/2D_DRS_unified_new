@@ -752,7 +752,7 @@ def detect_pitch_and_impact(
             # PRIMARY: kinematic sign-change (choose last negative before sign change)
             for i in range(start_checking, len(vy)):
                 if (vy[i - 1] < 0 and vy[i] > 0) or (vx[i - 1] * vx[i] < 0):
-                    impact_idx = i + 1                   # timestamp at last negative sample (index i)
+                    impact_idx = i #+ 1                   # timestamp at last negative sample (index i)
                     print("Primary Impact Detected:", frames[impact_idx])
                     break
             
