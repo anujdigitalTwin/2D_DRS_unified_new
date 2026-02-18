@@ -13,11 +13,15 @@ from fastapi.responses import JSONResponse
 import traceback
 #######################
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends
 from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
 from pydantic import BaseModel, ValidationError
 from ultralytics import YOLO
 from utils.runDRSPipeline import run_drs_pipeline  # Make sure this imports your function correctly
+
+# Service-to-service Auth Server integration (OAuth client credentials)
+from service_auth.integrations.fastapi import install_auth, get_auth_server_client
+from service_auth import AuthServerRequestError, ServiceTokenAcquisitionError
 
 # Load environment variables from .env
 from dotenv import load_dotenv
@@ -35,6 +39,7 @@ BALLTRACK_DIR = os.path.join(DATA_ROOT, "balltracking")
 # Load once at startup
 model = YOLO(MODEL_PATH)
 app = FastAPI(title="Stump Detection API", version="1.0.0")
+install_auth(app)
 
 # ---- Helpers ----
 def _decode_upload(file_bytes: bytes) -> np.ndarray:
@@ -105,6 +110,32 @@ class BallTrackMeta(BaseModel):
 @app.get("/health")
 def health():
     return {"ok": True, "model": MODEL_PATH}
+
+
+@app.get("/auth-server/health")
+async def auth_server_health(auth_client=Depends(get_auth_server_client)):
+    """
+    Calls the external Auth Server protected health endpoint to verify
+    service authentication is working.
+
+    Upstream endpoint: {AUTH_SERVER_BASE_URL}/api/auth/health
+    """
+    try:
+        resp = await auth_client.get("/api/auth/health")
+    except (AuthServerRequestError, ServiceTokenAcquisitionError) as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Auth Server health check failed with HTTP {resp.status_code}",
+        )
+
+    # Best-effort JSON passthrough.
+    try:
+        return {"ok": True, "auth_server": resp.json()}
+    except Exception:
+        return {"ok": True, "auth_server_raw": resp.text}
 
 @app.post("/predict/image")
 async def predict_image(file: UploadFile = File(...)):

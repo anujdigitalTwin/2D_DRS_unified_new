@@ -24,4 +24,4 @@ utils/not_needed/*
 view_results_og.py
 utils/LBWDetection_backup.py
 .env
-utils/.ipynb_checkpoints/*
+.ipynb_checkpoints/
