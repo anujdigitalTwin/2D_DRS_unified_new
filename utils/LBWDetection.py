@@ -28,7 +28,8 @@ from filterpy.kalman import KalmanFilter
 from scipy.linalg import inv
 from sklearn.covariance import EmpiricalCovariance
 warnings.filterwarnings('ignore')
-
+from utils.rtdetrv4_results import run_rtdetr_on_video
+from utils.rtdetr_ball_release_validator import validate_and_trim
 # Configure the root logger
 logging.basicConfig(
     level=logging.INFO, # Set the minimum level to log (DEBUG, INFO, WARNING, ERROR, CRITICAL)
@@ -150,6 +151,110 @@ def remove_outliers_kalman_mahalanobis(df, thresh=9.0, min_points=5):
     
     return df_clean, ~outlier_mask
 
+from scipy.optimize import curve_fit
+from scipy.stats import pearsonr, median_abs_deviation
+from typing import Tuple, Optional
+
+def clean_tracknet_trajectory(
+    df: pd.DataFrame,
+    fps: float = 25.0,
+    conf_thresh: float = 0.7,
+    min_frames_buffer: int = 5,
+    disp_thresh: float = 8.0,
+    vel_thresh: float = 200.0,
+    residual_thresh_mult: float = 3.0,
+    parabola_r2_thresh: float = 0.85,
+    min_traj_len: int = 6
+) -> pd.DataFrame:
+    """
+    Complete cleaning: Filters pre-release, outliers, validates trajectory.
+
+    Args:
+        df: TrackNetV4 detections (frame, cx, cy, conf).
+        fps: Video FPS for velocity scaling.
+        ... (tunable params for cricket deliveries)
+
+    Returns:
+        Cleaned df or empty if invalid.
+    """
+    if df.empty or 'frame' not in df.columns:
+        return pd.DataFrame(columns=['frame', 'cx', 'cy', 'conf'])
+
+    df = df.sort_values('frame').reset_index(drop=True).copy()
+    positions = df[['cx', 'cy']].values
+    confs = df['conf'].fillna(0).values
+    frames = df['frame'].values.astype(float)
+
+    if len(positions) < min_frames_buffer + 2:
+        return pd.DataFrame(columns=['frame', 'cx', 'cy', 'conf'])
+
+    # Step 1: Velocity-based pre-release filter
+    filtered_idx = []
+    for t in range(min_frames_buffer, len(positions)):
+        delta = np.linalg.norm(positions[t] - positions[t-1])
+        vel = delta * fps
+        if (confs[t] > conf_thresh and
+            delta >= disp_thresh and
+            vel >= vel_thresh):
+            filtered_idx.append(t)
+
+    if len(filtered_idx) < min_traj_len:
+        return pd.DataFrame(columns=['frame', 'cx', 'cy', 'conf'])
+
+    # Extract filtered
+    filtered_df = df.iloc[filtered_idx].reset_index(drop=True)
+    positions_f = filtered_df[['cx', 'cy']].values
+    frames_f = filtered_df['frame'].values.astype(float)
+    confs_f = filtered_df['conf'].values
+
+    # Step 2: Outlier removal via spline residuals + velocity MAD
+    velocities = np.sqrt(np.sum(np.diff(positions_f, axis=0)**2, axis=1)) * fps
+    vel_mad = median_abs_deviation(velocities)
+    vel_thresh_mad = np.median(velocities) + residual_thresh_mult * vel_mad
+
+    # Spline residuals
+    try:
+        spline_cx = CubicSpline(frames_f, positions_f[:, 0])
+        spline_cy = CubicSpline(frames_f, positions_f[:, 1])
+        residuals = np.sqrt(
+            (positions_f[:, 0] - spline_cx(frames_f))**2 +
+            (positions_f[:, 1] - spline_cy(frames_f))**2
+        )
+        res_mad = median_abs_deviation(residuals)
+        outlier_mask = (
+            (residuals <= residual_thresh_mult * res_mad) &
+            (velocities[:-1] <= vel_thresh_mad)  # Check prev vel
+        )
+
+        filtered_df = filtered_df[outlier_mask].reset_index(drop=True)
+        positions_f = filtered_df[['cx', 'cy']].values
+        frames_f = filtered_df['frame'].values.astype(float)
+        confs_f = filtered_df['conf'].values
+    except:
+        pass  # Fallback to velocity-only
+
+    if len(filtered_df) < min_traj_len:
+        return pd.DataFrame(columns=['frame', 'cx', 'cy', 'conf'])
+
+    # Step 3: Parabola validation (full traj)
+    def parabola(x: np.ndarray, a: float, b: float, c: float) -> np.ndarray:
+        return a * x**2 + b * x + c
+
+    xdata = np.arange(len(positions_f))  # Normalized frames
+    ydata = positions_f[:, 1]  # cy for drop
+
+    try:
+        popt, _ = curve_fit(parabola, xdata, ydata, p0=[-0.1, 0, np.mean(ydata)])
+        y_fit = parabola(xdata, *popt)
+        corr = pearsonr(ydata, y_fit)[0]
+        if corr**2 > parabola_r2_thresh:
+            return filtered_df[['frame', 'cx', 'cy', 'conf']]
+    except:
+        pass
+
+    return pd.DataFrame(columns=['frame', 'cx', 'cy', 'conf'])
+
+# Example: clean_df = clean_tracknet_trajectory(ball_detections_df)
 
 # @handle_exception_and_logging
 # def detect_pitch_and_impact(df, min_decrease_frames=1, vel_win=5, prom_mult=1.0, scale_method='mad', use_second_candidate=False):
@@ -561,7 +666,7 @@ def remove_outliers_kalman_mahalanobis(df, thresh=9.0, min_points=5):
 @handle_exception_and_logging
 def detect_pitch_and_impact(
     df,
-    min_decrease_frames=2,
+    min_decrease_frames=1,
     vel_win=None,
     use_second_candidate = False,
     prom_mult=1.0,
@@ -594,23 +699,67 @@ def detect_pitch_and_impact(
     if df is None or len(df) < 5:
         return _empty_result()
 
+    # # ------------------------------
+    # # 1. Clean + single signal
+    # # ------------------------------
+    # df = df.dropna(subset=["cx", "cy"]).copy()
+    # if len(df) < 5:
+    #     return _empty_result()
+
+    # dxy = df[["cx", "cy"]].diff()
+    # df = df[~((dxy["cx"] == 0) & (dxy["cy"] == 0))].dropna()
+    # if len(df) < 5:
+    #     return _empty_result()
+
+    # df['dx'] = df['cx'].diff()
+    # df['dy'] = df['cy'].diff()
+    # df['speed'] = np.sqrt(df['dx']**2 + df['dy']**2)
+    
+    # # Remove speed outliers (MAD threshold)
+    # speed_med = df['speed'].median()
+    # speed_mad = np.median(np.abs(df['speed'] - speed_med))
+    # speed_thresh = speed_med + 5 * speed_mad
+    # df = df[df['speed'] < speed_thresh].drop(['dx','dy','speed'], axis=1).reset_index(drop=True)
+    
+    # print(f"Removed {orig_n - len(df)} speed outliers")
+
+    # frames = df["frame"].to_numpy()
+    # cx = df["cx"].to_numpy()
+    # cy = df["cy"].to_numpy()
+    # 
+
     # ------------------------------
-    # 1. Clean + single signal
+    # 1. Clean + single signal + OUTLIER FILTER
     # ------------------------------
     df = df.dropna(subset=["cx", "cy"]).copy()
     if len(df) < 5:
         return _empty_result()
-
+    
     dxy = df[["cx", "cy"]].diff()
     df = df[~((dxy["cx"] == 0) & (dxy["cy"] == 0))].dropna()
     if len(df) < 5:
         return _empty_result()
-
+    
+    # *** SPEED OUTLIER FILTER ***
+    df['dx'] = df['cx'].astype(float).diff()
+    df['dy'] = df['cy'].astype(float).diff()
+    df['speed'] = np.sqrt(df['dx'].fillna(0)**2 + df['dy'].fillna(0)**2)
+    
+    # Robust threshold (MAD)
+    speed_med = df['speed'].median()
+    speed_mad = np.median(np.abs(df['speed'] - speed_med))
+    speed_thresh = speed_med + 5 * speed_mad
+    
+    orig_n = len(df)
+    df = df[df['speed'] < speed_thresh].drop(['dx','dy','speed'], axis=1).reset_index(drop=True)
+    print(f"Removed {orig_n - len(df)} speed outliers")
+    
+    # Continue with frames, cx, cy...
     frames = df["frame"].to_numpy()
     cx = df["cx"].to_numpy()
     cy = df["cy"].to_numpy()
     n = len(cx)
-
+    
     # ------------------------------
     # 2. Smooth positions (single pass)
     # ------------------------------
@@ -628,6 +777,40 @@ def detect_pitch_and_impact(
     w = win(n)
     cx_s = savgol_filter(cx, w, polyorder=2)
     cy_s = savgol_filter(cy, w, polyorder=2)
+
+    
+    max_y_raw = np.argmax(cy)  # Raw apex FIRST
+    print(f"Raw apex: frame {frames[max_y_raw]}, cy={cy[max_y_raw]}")
+    
+    def win(length):
+        if length <= 7: w = 3
+        elif length <= 15: w = 5
+        elif length <= 25: w = 7
+        else: w = 9
+        return max(3, w if w < length else (length if length % 2 else length - 1))
+    
+    # Pre-apex smoothing
+    len1 = max_y_raw + 1
+    w1 = min(win(len1), len1) if len1 >= 3 else 1
+    if len1 >= 3 and w1 % 2 == 1:  # Must be odd
+        cx_s[:len1] = savgol_filter(cx[:len1], w1, 2)
+        cy_s[:len1] = savgol_filter(cy[:len1], w1, 2)
+    else:
+        cx_s[:len1] = cx[:len1]
+        cy_s[:len1] = cy[:len1]
+    
+    # Post-apex smoothing  
+    len2 = n - max_y_raw
+    w2 = min(win(len2), len2) if len2 >= 3 else 1
+    if len2 >= 3 and w2 % 2 == 1:
+        cx_s[max_y_raw:] = savgol_filter(cx[max_y_raw:], w2, 2)
+        cy_s[max_y_raw:] = savgol_filter(cy[max_y_raw:], w2, 2)
+    else:
+        cx_s[max_y_raw:] = cx[max_y_raw:]
+        cy_s[max_y_raw:] = cy[max_y_raw:]
+    
+    print(f"Smoothed apex: frame {frames[max_y_raw]}, cy_s={cy_s[max_y_raw]:.1f}")
+
 
     # ------------------------------
     # 3. Pitch detection
@@ -710,7 +893,7 @@ def detect_pitch_and_impact(
     if pitch_idx:
         if np.abs(cy[pitch_idx] - cy[pitch_idx + 1]) < 3:
             start_checking = pitch_idx + 2
-            pitch_idx += 1
+            # pitch_idx += 1
             pitching_frame = int(frames[pitch_idx])
             print("New Pitching Frame:",pitching_frame)
         else:
@@ -753,7 +936,7 @@ def detect_pitch_and_impact(
             for i in range(start_checking, len(vy)):
                 if (vy[i - 1] < 0 and vy[i] > 0) or (vx[i - 1] * vx[i] < 0):
                     impact_idx = i #+ 1                   # timestamp at last negative sample (index i)
-                    print("Primary Impact Detected:", frames[impact_idx])
+                    print("Primary Impact Detected at:", frames[impact_idx])
                     break
             
             # SECONDARY: if no sign-change, use validated candidates after stabilized period
@@ -1422,6 +1605,62 @@ class LBWDetectionModel:
         #self.masked_video = self.input_video_path
         #print("➡ Trimmed video path:", self.input_video_path)
         # exit()
+        try:
+            base_dir = os.path.dirname(self.input_video_path)
+            rtdetr_out_dir = os.path.join(base_dir, "intermediate_rtdetr_results")
+        
+            print("\n[LBW] Starting RT-DETR stage")
+            print("[LBW] Input video:", self.input_video_path)
+            print("[LBW] RT-DETR output dir:", rtdetr_out_dir)
+        
+            # --------------------------------------------------
+            # 1. Run RT-DETR inference
+            # --------------------------------------------------
+            csv_path, rtdetr_video = run_rtdetr_on_video(
+                self.input_video_path,
+                output_dir=rtdetr_out_dir
+            )
+        
+            print("\n[LBW] After RT-DETR inference:")
+            print("  CSV exists:", os.path.exists(csv_path), csv_path)
+            print("  VIS exists:", os.path.exists(rtdetr_video), rtdetr_video)
+        
+            print("[LBW] Files in RT-DETR dir:")
+            for f in sorted(os.listdir(rtdetr_out_dir)):
+                print("   -", f)
+        
+            # --------------------------------------------------
+            # 2. Validate + trim delivery
+            # --------------------------------------------------
+            deliveries_dir = os.path.join(base_dir, "deliveries_rtdetr")
+            print("\n[LBW] Running delivery validator")
+            print("[LBW] Deliveries dir:", deliveries_dir)
+        
+            # trimmed = validate_and_trim(
+            #     rtdetr_video,
+            #     output_dir=deliveries_dir
+            # )
+            trimmed = validate_and_trim(
+    analysis_video=rtdetr_video,           # input_rtdetr_vis.mp4
+    clean_video=self.input_video_path,     # input.mp4
+    output_dir=self.output_dir             # output root
+)
+        
+            print("\n[LBW] Validator output:", trimmed)
+        
+            if trimmed and os.path.exists(trimmed):
+                self.input_video_path = trimmed
+                self.masked_video = self.input_video_path
+                print("➡ RT-DETR trimmed video selected:", self.input_video_path)
+            else:
+                print("⚠️ Validator returned no clip, falling back")
+                raise RuntimeError("RT-DETR trimming failed")
+        
+        except Exception as e:
+            logger.warning(f"RT-DETR trimming failed ({e}) — using legacy trim")
+            self.input_video_path = trimmer(self)
+            self.masked_video = self.input_video_path
+            print("➡ Legacy trimmed video:", self.input_video_path)
         return
 
     @handle_exception_and_logging
@@ -1764,6 +2003,8 @@ class LBWDetectionModel:
         #### Filter Outliers #####
         self.ball_detections_df,_ = remove_outliers_kalman_mahalanobis(self.ball_detections_df)
         print("After Outlier removal:", self.ball_detections_df)
+        # self.ball_detections_df = clean_tracknet_trajectory(self.ball_detections_df)
+        # print("After Initial FP removal:", self.ball_detections_df)
         min_frame = int(self.ball_detections_df['frame'].min())
         max_frame = int(self.ball_detections_df['frame'].max())
         span_frames = max_frame - min_frame + 1
