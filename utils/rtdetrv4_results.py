@@ -5,7 +5,12 @@ import json
 import csv
 import shutil
 
-RTDETR_ROOT = "/home/ubuntu/rt-detrv4/RT-DETRv4"
+RTDETR_ROOT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "external",
+    "RT-DETRv4"
+)
+
 TORCH_INF = os.path.join(RTDETR_ROOT, "tools/inference/torch_inf.py")
 
 CONFIG = os.path.join(
