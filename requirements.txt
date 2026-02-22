@@ -20,3 +20,8 @@ keras
 onnxruntime
 scikit-learn
 filterpy
+faster-coco-eval>=1.6.5
+PyYAML
+tensorboard
+calflops
+transformers
