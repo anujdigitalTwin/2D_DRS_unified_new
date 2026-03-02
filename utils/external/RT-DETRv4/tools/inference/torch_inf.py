@@ -237,8 +237,15 @@ def process_image(model, device, image_path):
 
     inp = transform(image).unsqueeze(0).to(device)
 
-    labels, boxes, scores = model(inp, orig_size)
-    draw_boxes(image, labels[0], boxes[0], scores[0])
+    with torch.inference_mode():
+        labels, boxes, scores = model(inp, orig_size)
+
+    # Move outputs to CPU and convert to python lists to avoid keeping GPU tensors
+    lbls = labels[0].detach().cpu().tolist() if isinstance(labels[0], torch.Tensor) else list(labels[0])
+    bxs = boxes[0].detach().cpu().tolist() if isinstance(boxes[0], torch.Tensor) else list(boxes[0])
+    scrs = scores[0].detach().cpu().tolist() if isinstance(scores[0], torch.Tensor) else list(scores[0])
+
+    draw_boxes(image, lbls, bxs, scrs)
 
     image.save("torch_results.jpg")
     print("Image saved as torch_results.jpg")
@@ -287,11 +294,18 @@ def process_video(model, device, video_path, save_json=False):
         orig_size = torch.tensor([[w, h]], device=device)
 
         inp = transform(pil).unsqueeze(0).to(device)
-        labels, boxes, scores = model(inp, orig_size)
+        with torch.inference_mode():
+            labels, boxes, scores = model(inp, orig_size)
 
-        scr = scores[0]
-        keep = scr > thr
-        dets = int(keep.sum().item())
+        # Move tensors to CPU and convert to python lists to prevent accumulating GPU graph
+        lbls = labels[0].detach().cpu().tolist() if isinstance(labels[0], torch.Tensor) else list(labels[0])
+        bxs = boxes[0].detach().cpu().tolist() if isinstance(boxes[0], torch.Tensor) else list(boxes[0])
+        scrs = scores[0].detach().cpu().tolist() if isinstance(scores[0], torch.Tensor) else list(scores[0])
+
+        # compute detections using cpu lists
+        scr = scrs
+        keep = [s > thr for s in scr]
+        dets = int(sum(1 for k in keep if k))
 
         total_dets += dets
         if dets > 0:
@@ -299,7 +313,11 @@ def process_video(model, device, video_path, save_json=False):
 
         if save_json:
             if dets > 0:
-                b = boxes[0][keep][0]
+                # find first kept box
+                for idx, k in enumerate(keep):
+                    if k:
+                        b = bxs[idx]
+                        break
                 cx = float((b[0] + b[2]) / 2)
                 cy = float((b[1] + b[3]) / 2)
                 detected = 1
@@ -313,11 +331,16 @@ def process_video(model, device, video_path, save_json=False):
                 "cy": cy
             })
 
-        draw_boxes(pil, labels[0], boxes[0], scores[0])
+        draw_boxes(pil, lbls, bxs, scrs)
         out.write(cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR))
 
         if frame_id % 10 == 0:
             print(f"Processed {frame_id} frames...")
+
+        # free intermediate GPU memory every few frames
+        del inp
+        if device.type == 'cuda':
+            torch.cuda.empty_cache()
 
     cap.release()
     out.release()

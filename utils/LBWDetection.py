@@ -28,8 +28,13 @@ from filterpy.kalman import KalmanFilter
 from scipy.linalg import inv
 from sklearn.covariance import EmpiricalCovariance
 warnings.filterwarnings('ignore')
-from utils.rtdetrv4_results import run_rtdetr_on_video
-from utils.rtdetr_ball_release_validator import validate_and_trim
+# RT-DETR inference is no longer required for delivery trimming; the
+# motion_trim6 module operates directly on the raw input video.  The import
+# is kept here for reference but not actually used.
+# from utils.rtdetrv4_results import run_rtdetr_on_video
+# delivery trimming logic was previously in rtdetr_ball_release_validator.
+# now use motion_trim6 which uses pose/YOLO heuristics.
+from utils.motion_trim6 import validate_and_trim
 # Configure the root logger
 logging.basicConfig(
     level=logging.INFO, # Set the minimum level to log (DEBUG, INFO, WARNING, ERROR, CRITICAL)
@@ -1605,7 +1610,35 @@ class LBWDetectionModel:
         #self.masked_video = self.input_video_path
         #print("➡ Trimmed video path:", self.input_video_path)
         # exit()
+        # We are no longer running RT-DETR in the loop; the motion_trim6
+        # module will operate directly on the input video.  Keep the
+        # previous code above for reference but bypass it entirely.
+        base_dir = os.path.dirname(self.input_video_path)
+        # deliverables will still land in same output root
+        deliveries_dir = os.path.join(base_dir, "deliveries_rtdetr")
+
+        print("\n[LBW] *** skipping RT-DETR stage and using motion_trim6 (raw input) ***")
+        print("[LBW] Input video:", self.input_video_path)
+        print("[LBW] Delivery validator dir:", deliveries_dir)
+
+        # trim directly from input video instead of RT-DETR output
+        # if we detected stumps earlier in the pipeline we can reuse
+        # the coordinates instead of letting motion_trim6 run its own
+        # detector.  pass all detected boxes for suppression.
+        stump_bboxes = None
+        if self.DETECTED_BOXES:
+            stump_bboxes = list(self.DETECTED_BOXES)  # copy list of tuples
+            _ = stump_bboxes  # debugger
+        print("Passing stump boxes to motion_trim6:", stump_bboxes)
+
+        # prepare annotated output video path inside results directory
+        annotated_path = None
+        if self.output_dir:
+            annotated_path = os.path.join(self.output_dir, "annotated_delivery.mp4")
+
+        # attempt to trim using the new biomechanical algorithm
         try:
+<<<<<<< Updated upstream
             base_dir = os.path.dirname(self.input_video_path)
             rtdetr_out_dir = os.path.join(base_dir, "intermediate_rtdetr_results")
         
@@ -1640,27 +1673,36 @@ class LBWDetectionModel:
             #     rtdetr_video,
             #     output_dir=deliveries_dir
             # )
+=======
+>>>>>>> Stashed changes
             trimmed = validate_and_trim(
-    analysis_video=rtdetr_video,           # input_rtdetr_vis.mp4
-    clean_video=self.input_video_path,     # input.mp4
-    output_dir=self.output_dir             # output root
-)
-        
-            print("\n[LBW] Validator output:", trimmed)
-        
+                analysis_video=self.input_video_path,
+                clean_video=self.input_video_path,
+                output_dir=self.output_dir,
+                stump_bboxes=stump_bboxes,
+                annotate_output=annotated_path,
+            )
+            if annotated_path:
+                print(f"📹 Annotated delivery video will be saved to: {annotated_path}")
+
+            print("\n[LBW] motion_trim6 output:", trimmed)
+
             if trimmed and os.path.exists(trimmed):
+                # success – use the clip produced by motion_trim6
                 self.input_video_path = trimmed
                 self.masked_video = self.input_video_path
-                print("➡ RT-DETR trimmed video selected:", self.input_video_path)
+                print("➡ motion_trim6 trimmed video selected:", self.input_video_path)
             else:
-                print("⚠️ Validator returned no clip, falling back")
-                raise RuntimeError("RT-DETR trimming failed")
-        
+                # new algorithm failed; keep original video but do not
+                # automatically fall back to legacy trimmer.
+                # The caller may choose to rerun trimming separately.
+                print("⚠️ motion_trim6 returned no clip; keeping raw input")
         except Exception as e:
-            logger.warning(f"RT-DETR trimming failed ({e}) — using legacy trim")
-            self.input_video_path = trimmer(self)
-            self.masked_video = self.input_video_path
-            print("➡ Legacy trimmed video:", self.input_video_path)
+            logger.warning(f"motion_trim6 failed ({e}); keeping original video")
+
+        # NOTE: legacy trimmer is no longer invoked automatically.  If the
+        # older algorithm is desired it can be called explicitly from
+        # outside this method (e.g. `trimmer(self)`).
         return
 
     @handle_exception_and_logging

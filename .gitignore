@@ -1,6 +1,7 @@
 output*
 utils/__pycache__/Drs_main.cpython-313.pyc
 utils/__pycache__/LBWDetection.cpython-313.pyc
+utils/external/RT-DETRv4/tools/best_stg.pth
 resized*.mp4
 final*.mp4
 ballPark12Nov/
@@ -8,11 +9,13 @@ data/
 input*
 temp_uploads/
 __pycache__
+*.pth
 *.mp4
 *.pt
 AI_models/
 venv/
 .venv/
+venv310/
 ./fake*.py
 .expo/input.zip
 *.zip
