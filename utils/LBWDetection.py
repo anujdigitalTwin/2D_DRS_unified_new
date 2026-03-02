@@ -1638,7 +1638,6 @@ class LBWDetectionModel:
 
         # attempt to trim using the new biomechanical algorithm
         try:
-<<<<<<< Updated upstream
             base_dir = os.path.dirname(self.input_video_path)
             rtdetr_out_dir = os.path.join(base_dir, "intermediate_rtdetr_results")
         
@@ -1673,8 +1672,6 @@ class LBWDetectionModel:
             #     rtdetr_video,
             #     output_dir=deliveries_dir
             # )
-=======
->>>>>>> Stashed changes
             trimmed = validate_and_trim(
                 analysis_video=self.input_video_path,
                 clean_video=self.input_video_path,

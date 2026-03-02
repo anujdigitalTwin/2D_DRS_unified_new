@@ -202,3 +202,8 @@ Tasks :
 ----------------
 analyse all failure cases from yday
 face_back = true implementation for robustness 
+
+/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/
+has a lot of subfolders
+write a python script, to move all folders(and the content inside them) to /mnt/e2e-server-data/home/ubuntu/motion_trim_inputs/testing, testing folder is not inside motion_trim_inputs you will have to create it 
+after you have moved all of these videos, create a zip file of the testing video

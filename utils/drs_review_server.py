@@ -1,16 +1,21 @@
 import os
 import base64
 import time
-from flask import Flask, request, render_template_string, jsonify
+from flask import Flask, request, render_template_string, jsonify, send_file
 from dotenv import load_dotenv
 
 load_dotenv()
 REVIEW_TIMEOUT = int(os.getenv("REVIEW_TIMEOUT", "15"))
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(BASE_DIR)
+
 app = Flask(__name__)
 
 latest_image = None
 review_result = None
+selected_frame_index = None
+input_video_path_global = None
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -35,11 +40,18 @@ HTML_TEMPLATE = """
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ decision: decision })
-            }).then(response => {
-                alert("Decision submitted!");
+            }).then(() => {
+
+                if (decision === "reject") {
+                    // Go to frame selection page
+                    window.location.href = "/video_select";
+                } else {
+                    alert("Decision submitted!");
+                    location.reload();
+                }
+
             });
         }
-
         setTimeout(() => {
             location.reload();
         }, 3000);
@@ -182,25 +194,8 @@ VIDEO_TEMPLATE = """
 </html>
 """
 
-@app.route("/video_select")
-def video_select():
-    return render_template_string(VIDEO_TEMPLATE)
-
-@app.route("/video_stream")
-def video_stream():
-    return send_file(input_video_path_global)
-
-@app.route("/select_frame", methods=["POST"])
-def select_frame():
-    global review_result, selected_frame_index
-    selected_frame_index = request.json.get("frame_index")
-    review_result = "reject_with_frame"
-    return jsonify({"status": "frame stored"})
-
-
-
 @app.route("/", methods=["GET"])
-def home():
+def review_page():
     global latest_image
     encoded = None
     if latest_image:
@@ -210,10 +205,51 @@ def home():
 
 @app.route("/review", methods=["POST"])
 def receive_image():
-    global latest_image, review_result
+    global latest_image, review_result, selected_frame_index
     review_result = None
+    selected_frame_index = None   # ✅ add this
     latest_image = request.data
     return jsonify({"status": "image received"})
+
+
+@app.route("/send_video_path", methods=["POST"])
+def receive_video_path():
+    global input_video_path_global
+    input_video_path_global = request.json.get("video_path")
+    return jsonify({"status": "video path stored"})
+
+
+@app.route("/video_select")
+def video_select_page():
+    return render_template_string(VIDEO_TEMPLATE)
+
+
+@app.route("/video_stream")
+def video_stream():
+    global input_video_path_global
+    print("Original path:", input_video_path_global)
+
+    if not input_video_path_global:
+        return "No video path set", 400
+
+    # Normalize path relative to project root
+    normalized_path = os.path.normpath(
+        os.path.join(PROJECT_ROOT, input_video_path_global)
+    )
+
+    print("Resolved path:", normalized_path)
+
+    if not os.path.exists(normalized_path):
+        return f"File not found: {normalized_path}", 404
+
+    return send_file(normalized_path, mimetype="video/mp4")
+
+@app.route("/select_frame", methods=["POST"])
+def select_frame():
+    global review_result, selected_frame_index
+    selected_frame_index = request.json.get("frame_index")
+    review_result = "reject_with_frame"
+    return jsonify({"status": "frame stored"})
 
 
 @app.route("/decision", methods=["POST"])
@@ -223,15 +259,14 @@ def decision():
     return jsonify({"status": "decision stored"})
 
 
-@app.route("/get_decision")
+@app.route("/get_decision", methods=["GET"])
 def get_decision():
     return jsonify({
         "decision": review_result,
         "frame_index": selected_frame_index
     })
-#    global review_result
-#    return jsonify({"decision": review_result})
 
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5005)
+

@@ -2,7 +2,9 @@ import os
 import cv2
 from dotenv import load_dotenv
 from utils.LBWDetection import LBWDetectionModel
-load_dotenv() 
+from utils.trim_video_from_frame import trim_video_from_frame
+
+load_dotenv()
 USE_DRS_NEW = os.getenv("USE_DRS_NEW", "Drs_main")
 print(f"🔧 DRS_MODEL_SELECTED = {USE_DRS_NEW}")
 if USE_DRS_NEW == "Drs_main_new":
@@ -24,6 +26,103 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 # with open(log_file, "w") as f, redirect_stdout(f), redirect_stderr(f):
 
+#from utils.drs_review_server import wait_for_decision
+import requests
+
+def wait_for_review_response(timeout):
+    REVIEW_SERVER = "http://127.0.0.1:5005"
+    start_time = time.time()
+
+    while time.time() - start_time < timeout:
+        r = requests.get(f"{REVIEW_SERVER}/get_decision")
+        data = r.json()
+
+        if data["decision"] is not None:
+            return data
+
+        time.sleep(1)
+
+    return None
+
+def send_last_frame_for_review(video_path: str, original_input_path: str):
+    load_dotenv()
+    REVIEW_SERVER = "http://127.0.0.1:5005"
+    timeout = int(os.getenv("REVIEW_TIMEOUT", "15"))
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return None, None
+
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, total_frames - 1)
+    ret, frame = cap.read()
+    cap.release()
+
+    if not ret:
+        return None, None
+
+    success, buffer = cv2.imencode(".jpg", frame)
+    if not success:
+        return None, None
+
+    image_bytes = buffer.tobytes()
+
+    # Send frame
+    requests.post(f"{REVIEW_SERVER}/review", data=image_bytes)
+
+    # Send video path for selection
+    #abs_path = os.path.abspath(original_input_path)
+    #abs_path = os.path.normpath(abs_path)
+    
+    #requests.post(
+    #    f"{REVIEW_SERVER}/send_video_path",
+    #    json={"video_path": abs_path}
+    #)
+    requests.post(
+        f"{REVIEW_SERVER}/send_video_path",
+        json={"video_path": original_input_path}
+    )
+
+    # Poll decision properly
+    start_time = time.time()
+    while time.time() - start_time < timeout:
+        try:
+            r = requests.get(f"{REVIEW_SERVER}/get_decision")
+            data = r.json()
+    
+            decision = data.get("decision")
+            frame_index = data.get("frame_index")
+
+            # ✅ If approved → exit
+            if decision == "approve":
+                return "approve", None
+
+            # ✅ If frame selected → exit
+            if decision == "reject_with_frame" and frame_index is not None:
+                return "reject_with_frame", frame_index
+
+            # ❌ If just "reject" → ignore and keep waiting
+        except:
+            pass
+
+        time.sleep(1)
+
+    return None, None
+
+    #while time.time() - start_time < timeout:
+    #    try:
+    #        r = requests.get(f"{REVIEW_SERVER}/get_decision")
+    #        data = r.json()
+
+    #       if data["decision"] is not None:
+    #            return data["decision"], data.get("frame_index")
+    #    except:
+    #        pass
+
+    #   time.sleep(1)
+
+    #return None, None
+
 def drs_pipeline(
     input_video_path: str,
     stump_img_path: str,
@@ -33,16 +132,16 @@ def drs_pipeline(
     output_dir: str = "./output",
     model_version: str = "yolo"
 ):
-    
+
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     ROOT_DIR = os.path.dirname(BASE_DIR)
 
     # ✅ DEFINE OUTPUT_DIR FIRST
     OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
     os.makedirs(OUTPUT_DIR, exist_ok=True)
-    
+
     # ✅ NOW create run-specific folder
-    
+
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     folder_name = f"{timestamp}_{model_version}"
 
@@ -92,7 +191,7 @@ def drs_pipeline(
             stump_img_path,
             result,
             decision=umpiresCall,
-            # review= reviewer     
+            # review= reviewer
         )
 
         # -----------------------------
@@ -119,11 +218,11 @@ def run_drs_pipeline(
 ):
     """
     Run DRS pipeline for one or all models.
-    
+
     Args:
-        return_all: If True, returns dict with all model results. 
+        return_all: If True, returns dict with all model results.
                    If False, returns best video based on detection percentage.
-    
+
     Returns:
         If return_all=False: best_video_path (str)
         If return_all=True: dict with model_name -> (video_path, percentDetection)
@@ -142,11 +241,11 @@ def run_drs_pipeline(
         # model_versions = ['yolo', 'v2','v3','v4']
     else:
         model_versions = [MODEL_VERSION]
-    
+
     results_dict = {}
     best_video = None
     best_percentage = -float('inf')
-    
+
     for model_version in model_versions:
         try:
             model_start = time.perf_counter()
@@ -163,7 +262,7 @@ def run_drs_pipeline(
             time_taken = model_end - model_start
             print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
             results_dict[model_version] = (final_video, percentDetection, time_taken)
-            
+
             # Track best model
             if percentDetection > best_percentage:
                 best_video = final_video
@@ -173,8 +272,32 @@ def run_drs_pipeline(
             print(error_msg)
             results_dict[model_version] = (None, None, None, str(e))
             continue
-    
+
     if return_all:
         return results_dict
     else:
-        return best_video,review_lapse_flag
+        # return best_video,review_lapse_flag
+        result = send_last_frame_for_review(best_video, input_video_path)
+
+        if result is None:
+            decision, release_frame = None, None
+        else:
+            decision, release_frame = result
+        if decision is None:
+            print("⌛ No review response received. Continuing normal flow.")
+        elif decision == "reject_with_frame":
+            print(f"User selected frame: {release_frame}")
+            print("❌ Reviewer rejected.")
+            input_video_path = trim_video_from_frame(input_video_path,release_frame)
+            best_video, percentDetection, review_lapse_flag = drs_pipeline(
+                input_video_path=input_video_path,
+                stump_img_path=stump_img_path,
+                batsman_side=batsman_side,
+                umpiresCall=umpiresCall,
+                # reviewer=reviewer,
+                model_version=model_version
+            )
+
+        elif decision == "approve":
+            print("✅ Reviewer approved.")
+        return best_video, review_lapse_flag
