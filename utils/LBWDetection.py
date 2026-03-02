@@ -964,7 +964,7 @@ def detect_pitch_and_impact(
                 if abs_dy.size > 0:
                     dy_med = np.median(abs_dy)
                     dy_mad = np.median(np.abs(abs_dy - dy_med)) * 1.4826
-                    dy_thresh = dy_med + 0.5 * dy_mad   # tune (2.5 recommended)
+                    dy_thresh = dy_med - 0.5 * dy_mad   # tune (2.5 recommended)
 
                     # consider only after 'start' (either stable_idx or pitch_idx+1)
                     start = stable_idx if stable_idx is not None else start_checking# if pitch_idx is not None else 0)
@@ -2407,8 +2407,10 @@ class LBWDetectionModel:
         
         # Fallback/Linear case (handles both insufficient points and spline failure)
         if smoothing_method == "linear":
-            df_full['cx'] = df_full['cx'].interpolate(method='linear')
-            df_full['cy'] = df_full['cy'].interpolate(method='linear')
+            df_full['cx'] = pd.to_numeric(df_full['cx'], errors='coerce').interpolate(method='linear', limit_direction='both')
+            df_full['cy'] = pd.to_numeric(df_full['cy'], errors='coerce').interpolate(method='linear', limit_direction='both')
+#            df_full['cx'] = df_full['cx'].interpolate(method='linear')
+#            df_full['cy'] = df_full['cy'].interpolate(method='linear')
             df_full['cx'] = df_full['cx'].ffill(limit=1).bfill(limit=1)
             df_full['cy'] = df_full['cy'].ffill(limit=1).bfill(limit=1)
             print(f"Smoothed within span using {smoothing_method} ({span_frames - num_original} gaps filled)")
