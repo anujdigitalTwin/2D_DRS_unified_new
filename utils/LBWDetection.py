@@ -826,15 +826,20 @@ def detect_pitch_and_impact(
         distance=2,
     )
 
-    pitch_idx = None
-    peak_strength = 0.0
-    for p in peaks:
-        if p + min_decrease_frames < n:
-            post = cy_s[p : p + min_decrease_frames + 1]
-            if np.all(post[1:] < post[:-1]):
-                pitch_idx = int(p)
-                peak_strength = float(props["peak_heights"][list(peaks).index(p)])
-                break
+    if (max_y_raw + 1 < n and cy[max_y_raw + 1] < cy[max_y_raw]):  # Raw decrease ✓
+        pitch_idx = max_y_raw
+        pitching_frame = int(frames[max_y_raw])  # Frame 22 ✓
+        print(f"Raw apex validated: frame {pitching_frame}")
+    else:
+        pitch_idx = None
+        peak_strength = 0.0
+        for p in peaks:
+            if p + min_decrease_frames < n:
+                post = cy_s[p : p + min_decrease_frames + 1]
+                if np.all(post[1:] < post[:-1]):
+                    pitch_idx = int(p)
+                    peak_strength = float(props["peak_heights"][list(peaks).index(p)])
+                    break
 
     is_full_toss = False
     if pitch_idx is None:
