@@ -27,15 +27,17 @@ sys.stderr.reconfigure(encoding="utf-8")
 # with open(log_file, "w") as f, redirect_stdout(f), redirect_stderr(f):
 
 #from utils.drs_review_server import wait_for_decision
-import requests
+from utils.review_server_state import review_state
 
 def wait_for_review_response(timeout):
-    REVIEW_SERVER = "http://127.0.0.1:5005"
     start_time = time.time()
 
     while time.time() - start_time < timeout:
-        r = requests.get(f"{REVIEW_SERVER}/get_decision")
-        data = r.json()
+        snap = review_state.snapshot()
+        data = {
+            "decision": snap["decision"],
+            "frame_index": (snap["selected_frame_index"] + 1) if isinstance(snap["selected_frame_index"], int) else None,
+        }
 
         if data["decision"] is not None:
             return data
@@ -46,7 +48,6 @@ def wait_for_review_response(timeout):
 
 def send_last_frame_for_review(video_path: str, original_input_path: str):
     load_dotenv()
-    REVIEW_SERVER = "http://127.0.0.1:5005"
     timeout = int(os.getenv("REVIEW_TIMEOUT", "15"))
 
     cap = cv2.VideoCapture(video_path)
@@ -67,34 +68,34 @@ def send_last_frame_for_review(video_path: str, original_input_path: str):
 
     image_bytes = buffer.tobytes()
 
-    # Send frame
-    requests.post(f"{REVIEW_SERVER}/review", data=image_bytes)
+    # Send frame + video path into the in-process review server state.
+    review_state.start_review(image_bytes)
+    review_state.set_video_path(original_input_path)
 
-    # Send video path for selection
-    requests.post(
-        f"{REVIEW_SERVER}/send_video_path",
-        json={"video_path": original_input_path}
-    )
     # Phase 1: Wait for approve OR reject (with timeout)
     start_time = time.time()
 
     while True:
         try:
-            r = requests.get(f"{REVIEW_SERVER}/get_decision", timeout=5)
-            data = r.json()
-
-            decision = data.get("decision")
-            frame_index = data.get("frame_index")
+            snap = review_state.snapshot()
+            decision = snap.get("decision")
+            selected_idx = snap.get("selected_frame_index")
+            frame_index = (selected_idx + 1) if isinstance(selected_idx, int) else None
 
             # ✅ APPROVE → exit immediately
             if decision == "approve":
                 print("✅ Reviewer approved.")
                 return "approve", None
 
-            # ✅ REJECT BUTTON PRESSED → switch to infinite wait
-            if decision == "reject_with_frame":
+            # ✅ REJECT BUTTON PRESSED → switch to infinite wait for frame selection
+            if decision == "reject":
                 print("❌ Reviewer rejected. Waiting for frame selection...")
                 break
+
+            # ✅ FRAME ALREADY SELECTED
+            if decision == "reject_with_frame" and frame_index is not None:
+                print(f"🎯 Frame selected: {frame_index}")
+                return "reject_with_frame", frame_index
 
         except Exception:
             pass
@@ -110,11 +111,10 @@ def send_last_frame_for_review(video_path: str, original_input_path: str):
     # Phase 2: Infinite wait for frame selection
     while True:
         try:
-            r = requests.get(f"{REVIEW_SERVER}/get_decision", timeout=5)
-            data = r.json()
-
-            decision = data.get("decision")
-            frame_index = data.get("frame_index")
+            snap = review_state.snapshot()
+            decision = snap.get("decision")
+            selected_idx = snap.get("selected_frame_index")
+            frame_index = (selected_idx + 1) if isinstance(selected_idx, int) else None
 
             if decision == "reject_with_frame" and frame_index is not None:
                 print(f"🎯 Frame selected: {frame_index}")

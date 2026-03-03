@@ -16,8 +16,9 @@ import traceback
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends
 from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
 from pydantic import BaseModel, ValidationError
+from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
-from utils.runDRSPipeline import run_drs_pipeline  # Make sure this imports your function correctly
+from utils.drs_review_server import router as review_server_router
 
 # Service-to-service Auth Server integration (OAuth client credentials)
 from service_auth.integrations.fastapi import install_auth, get_auth_server_client
@@ -40,6 +41,7 @@ BALLTRACK_DIR = os.path.join(DATA_ROOT, "balltracking")
 model = YOLO(MODEL_PATH)
 app = FastAPI(title="Stump Detection API", version="1.0.0")
 install_auth(app)
+app.include_router(review_server_router, prefix="/review_server", tags=["review_server"])
 
 # ---- Helpers ----
 def _decode_upload(file_bytes: bytes) -> np.ndarray:
@@ -234,14 +236,19 @@ async def balltracking(
     print("Ball Tracking started 1")
     # Call the DRS pipeline
     try:
+        # Lazy import so the server can start even if heavy pipeline deps are missing.
+        from utils.runDRSPipeline import run_drs_pipeline
         print("Ball Tracking started 2")
-        output_video_path, review_lapse_flag = run_drs_pipeline(
+        output_video_path, review_lapse_flag = await run_in_threadpool(
+            run_drs_pipeline,
             input_video_path=replay_path,
             stump_img_path=stump_path,
             batsman_side=batsman_side,
             umpiresCall=umpiresCall,
             # reviewer= reviewer
         )
+    except ModuleNotFoundError as e:
+        raise HTTPException(status_code=500, detail=f"Missing dependency for DRS pipeline: {getattr(e, 'name', str(e))}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"DRS pipeline failed: {str(e)}")
 
