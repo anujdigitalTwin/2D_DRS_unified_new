@@ -71,57 +71,85 @@ def send_last_frame_for_review(video_path: str, original_input_path: str):
     requests.post(f"{REVIEW_SERVER}/review", data=image_bytes)
 
     # Send video path for selection
-    #abs_path = os.path.abspath(original_input_path)
-    #abs_path = os.path.normpath(abs_path)
-    
-    #requests.post(
-    #    f"{REVIEW_SERVER}/send_video_path",
-    #    json={"video_path": abs_path}
-    #)
     requests.post(
         f"{REVIEW_SERVER}/send_video_path",
         json={"video_path": original_input_path}
     )
-
-    # Poll decision properly
+    # Phase 1: Wait for approve OR reject (with timeout)
     start_time = time.time()
-    while time.time() - start_time < timeout:
+
+    while True:
         try:
-            r = requests.get(f"{REVIEW_SERVER}/get_decision")
+            r = requests.get(f"{REVIEW_SERVER}/get_decision", timeout=5)
             data = r.json()
-    
+
             decision = data.get("decision")
             frame_index = data.get("frame_index")
 
-            # ✅ If approved → exit
+            # ✅ APPROVE → exit immediately
             if decision == "approve":
+                print("✅ Reviewer approved.")
                 return "approve", None
 
-            # ✅ If frame selected → exit
+            # ✅ REJECT BUTTON PRESSED → switch to infinite wait
+            if decision == "reject_with_frame":
+                print("❌ Reviewer rejected. Waiting for frame selection...")
+                break
+
+        except Exception:
+            pass
+
+        # Only enforce timeout in Phase 1
+        if time.time() - start_time > timeout:
+            print("⌛ Timeout waiting for reviewer.")
+            return None, None
+
+        time.sleep(1)
+
+
+    # Phase 2: Infinite wait for frame selection
+    while True:
+        try:
+            r = requests.get(f"{REVIEW_SERVER}/get_decision", timeout=5)
+            data = r.json()
+
+            decision = data.get("decision")
+            frame_index = data.get("frame_index")
+
             if decision == "reject_with_frame" and frame_index is not None:
+                print(f"🎯 Frame selected: {frame_index}")
                 return "reject_with_frame", frame_index
 
-            # ❌ If just "reject" → ignore and keep waiting
-        except:
+        except Exception:
             pass
 
         time.sleep(1)
 
+#    # Poll decision properly
+#    start_time = time.time()
+#    while time.time() - start_time < timeout:
+#        try:
+#            r = requests.get(f"{REVIEW_SERVER}/get_decision")
+#            data = r.json()
+    
+#            decision = data.get("decision")
+#            frame_index = data.get("frame_index")
+
+#            # ✅ If approved → exit
+#            if decision == "approve":
+#                return "approve", None
+#
+#            # ✅ If frame selected → exit
+#            if decision == "reject_with_frame" and frame_index is not None:
+#                return "reject_with_frame", frame_index
+
+#            # ❌ If just "reject" → ignore and keep waiting
+#        except:
+#            pass
+
+#        time.sleep(1)
+
     return None, None
-
-    #while time.time() - start_time < timeout:
-    #    try:
-    #        r = requests.get(f"{REVIEW_SERVER}/get_decision")
-    #        data = r.json()
-
-    #       if data["decision"] is not None:
-    #            return data["decision"], data.get("frame_index")
-    #    except:
-    #        pass
-
-    #   time.sleep(1)
-
-    #return None, None
 
 def drs_pipeline(
     input_video_path: str,

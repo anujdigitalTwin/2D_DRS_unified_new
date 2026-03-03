@@ -247,7 +247,7 @@ def video_stream():
 @app.route("/select_frame", methods=["POST"])
 def select_frame():
     global review_result, selected_frame_index
-    selected_frame_index = request.json.get("frame_index")
+    selected_frame_index = request.json.get("frame_index") 
     review_result = "reject_with_frame"
     return jsonify({"status": "frame stored"})
 
@@ -263,7 +263,7 @@ def decision():
 def get_decision():
     return jsonify({
         "decision": review_result,
-        "frame_index": selected_frame_index
+        "frame_index": selected_frame_index + 1
     })
 
 
