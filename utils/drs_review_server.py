@@ -1,24 +1,31 @@
-import os
 import base64
-import time
-from flask import Flask, request, render_template_string, jsonify, send_file
-from dotenv import load_dotenv
+import os
+from typing import Optional
 
-load_dotenv()
-REVIEW_TIMEOUT = int(os.getenv("REVIEW_TIMEOUT", "15"))
+from fastapi import APIRouter, Body, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+
+from utils.review_server_state import review_state
+
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
 
-app = Flask(__name__)
+router = APIRouter()
 
-latest_image = None
-review_result = None
-selected_frame_index = None
-input_video_path_global = None
 
-HTML_TEMPLATE = """
-<!DOCTYPE html>
+def _render_review_page(image_b64: Optional[str]) -> str:
+    if image_b64:
+        image_block = f"""
+        <img src="data:image/jpeg;base64,{image_b64}" width="720"/>
+        <br><br>
+        <button onclick="sendDecision('approve')" style="padding:15px;">Approve</button>
+        <button onclick="sendDecision('reject')" style="padding:15px;">Reject</button>
+        """
+    else:
+        image_block = "<p>Waiting for frame from pipeline...</p>"
+
+    return f"""<!DOCTYPE html>
 <html>
 <head>
     <title>DRS Review Panel</title>
@@ -28,51 +35,42 @@ HTML_TEMPLATE = """
     <div style="font-size:16px; margin-bottom:10px;">
         Current Time: <span id="currentTime"></span>
     </div>
-    {% if image_data %}
-        <img src="data:image/jpeg;base64,{{ image_data }}" width="720"/>
-        <br><br>
-        <button onclick="sendDecision('approve')" style="padding:15px;">Approve</button>
-        <button onclick="sendDecision('reject')" style="padding:15px;">Reject</button>
-    {% else %}
-        <p>Waiting for frame from pipeline...</p>
-    {% endif %}
+    {image_block}
 
     <script>
-        function updateTime() {
+        function updateTime() {{
             const now = new Date();
             const formatted = now.toLocaleString();
             document.getElementById("currentTime").textContent = formatted;
-        }
+        }}
 
         updateTime();
 
-        function sendDecision(decision) {
-            fetch("/decision", {
+        function sendDecision(decision) {{
+            fetch("decision", {{
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ decision: decision })
-            }).then(() => {
-
-                if (decision === "reject") {
-                    // Go to frame selection page
-                    window.location.href = "/video_select";
-                } else {
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{ decision: decision }})
+            }}).then(() => {{
+                if (decision === "reject") {{
+                    window.location.href = "video_select";
+                }} else {{
                     alert("Decision submitted!");
                     location.reload();
-                }
+                }}
+            }});
+        }}
 
-            });
-        }
-        setTimeout(() => {
+        setTimeout(() => {{
             location.reload();
-        }, 1000);
+        }}, 1000);
     </script>
 </body>
 </html>
 """
 
-VIDEO_TEMPLATE = """
-<!DOCTYPE html>
+
+VIDEO_TEMPLATE = """<!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
@@ -122,7 +120,7 @@ VIDEO_TEMPLATE = """
 <h2>Video Frame Viewer</h2>
 
 <video id="video" controls>
-    <source src="/video_stream" type="video/mp4">
+    <source src="video_stream" type="video/mp4">
     Your browser does not support video.
 </video>
 
@@ -152,7 +150,7 @@ VIDEO_TEMPLATE = """
     const totalFramesSpan = document.getElementById("totalFrames");
     const frameInput = document.getElementById("frameInput");
 
-    const fps = 30;  // 🔧 Adjust if needed
+    const fps = 30;  // Adjust if needed
 
     function updateFrameDisplay() {
         const currentFrame = Math.floor(video.currentTime * fps);
@@ -185,13 +183,13 @@ VIDEO_TEMPLATE = """
         video.pause();
         const selectedFrame = Math.floor(video.currentTime * fps);
 
-        fetch("/select_frame", {
+        fetch("select_frame", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ frame_index: selectedFrame })
         }).then(() => {
             alert("Frame " + selectedFrame + " submitted.");
-            window.location.href = "/";
+            window.location.href = ".";
         });
     }
 
@@ -205,79 +203,78 @@ VIDEO_TEMPLATE = """
 </html>
 """
 
-@app.route("/", methods=["GET"])
+
+@router.get("/", response_class=HTMLResponse)
 def review_page():
-    global latest_image
-    encoded = None
-    if latest_image:
-        encoded = base64.b64encode(latest_image).decode("utf-8")
-    return render_template_string(HTML_TEMPLATE, image_data=encoded)
+    snap = review_state.snapshot()
+    image = snap["latest_image"]
+    encoded = base64.b64encode(image).decode("utf-8") if image else None
+    return HTMLResponse(_render_review_page(encoded))
 
 
-@app.route("/review", methods=["POST"])
-def receive_image():
-    global latest_image, review_result, selected_frame_index
-    review_result = None
-    selected_frame_index = None   # ✅ add this
-    latest_image = request.data
-    return jsonify({"status": "image received"})
+@router.post("/review")
+def receive_image(body: bytes = Body(...)):
+    review_state.start_review(body)
+    return JSONResponse({"status": "image received"})
 
 
-@app.route("/send_video_path", methods=["POST"])
-def receive_video_path():
-    global input_video_path_global
-    input_video_path_global = request.json.get("video_path")
-    return jsonify({"status": "video path stored"})
+@router.post("/send_video_path")
+def receive_video_path(payload: dict = Body(...)):
+    video_path = payload.get("video_path")
+    if not video_path or not isinstance(video_path, str):
+        raise HTTPException(status_code=400, detail="Missing or invalid 'video_path'")
+    review_state.set_video_path(video_path)
+    return JSONResponse({"status": "video path stored"})
 
 
-@app.route("/video_select")
+@router.get("/video_select", response_class=HTMLResponse)
 def video_select_page():
-    return render_template_string(VIDEO_TEMPLATE)
+    return HTMLResponse(VIDEO_TEMPLATE)
 
 
-@app.route("/video_stream")
+@router.get("/video_stream")
 def video_stream():
-    global input_video_path_global
-    print("Original path:", input_video_path_global)
+    snap = review_state.snapshot()
+    video_path = snap["input_video_path"]
+    if not video_path:
+        raise HTTPException(status_code=400, detail="No video path set")
 
-    if not input_video_path_global:
-        return "No video path set", 400
+    resolved_path = video_path
+    if not os.path.isabs(resolved_path):
+        resolved_path = os.path.normpath(os.path.join(PROJECT_ROOT, resolved_path))
 
-    # Normalize path relative to project root
-    normalized_path = os.path.normpath(
-        os.path.join(PROJECT_ROOT, input_video_path_global)
-    )
+    if not os.path.exists(resolved_path):
+        raise HTTPException(status_code=404, detail=f"File not found: {resolved_path}")
 
-    print("Resolved path:", normalized_path)
-
-    if not os.path.exists(normalized_path):
-        return f"File not found: {normalized_path}", 404
-
-    return send_file(normalized_path, mimetype="video/mp4")
-
-@app.route("/select_frame", methods=["POST"])
-def select_frame():
-    global review_result, selected_frame_index
-    selected_frame_index = request.json.get("frame_index") 
-    review_result = "reject_with_frame"
-    return jsonify({"status": "frame stored"})
+    return FileResponse(resolved_path, media_type="video/mp4", filename=os.path.basename(resolved_path))
 
 
-@app.route("/decision", methods=["POST"])
-def decision():
-    global review_result
-    review_result = request.json.get("decision")
-    return jsonify({"status": "decision stored"})
+@router.post("/select_frame")
+def select_frame(payload: dict = Body(...)):
+    frame_index = payload.get("frame_index")
+    if frame_index is None or not isinstance(frame_index, int):
+        raise HTTPException(status_code=400, detail="Missing or invalid 'frame_index'")
+    review_state.set_selected_frame(frame_index)
+    return JSONResponse({"status": "frame stored"})
 
 
-@app.route("/get_decision", methods=["GET"])
+@router.post("/decision")
+def decision(payload: dict = Body(...)):
+    dec = payload.get("decision")
+    if dec not in ("approve", "reject", None):
+        raise HTTPException(status_code=400, detail="Invalid decision")
+    review_state.set_decision(dec)
+    return JSONResponse({"status": "decision stored"})
+
+
+@router.get("/get_decision")
 def get_decision():
-    return jsonify({
-        "decision": review_result,
-        "frame_index": selected_frame_index + 1
-    })
-
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5005)
+    snap = review_state.snapshot()
+    selected = snap["selected_frame_index"]
+    return JSONResponse(
+        {
+            "decision": snap["decision"],
+            "frame_index": (selected + 1) if isinstance(selected, int) else None,
+        }
+    )
 
