@@ -25,6 +25,9 @@ HTML_TEMPLATE = """
 </head>
 <body style="text-align:center; font-family: Arial;">
     <h2>DRS Final Frame Review</h2>
+    <div style="font-size:16px; margin-bottom:10px;">
+        Current Time: <span id="currentTime"></span>
+    </div>
     {% if image_data %}
         <img src="data:image/jpeg;base64,{{ image_data }}" width="720"/>
         <br><br>
@@ -35,6 +38,14 @@ HTML_TEMPLATE = """
     {% endif %}
 
     <script>
+        function updateTime() {
+            const now = new Date();
+            const formatted = now.toLocaleString();
+            document.getElementById("currentTime").textContent = formatted;
+        }
+
+        updateTime();
+
         function sendDecision(decision) {
             fetch("/decision", {
                 method: "POST",
@@ -54,7 +65,7 @@ HTML_TEMPLATE = """
         }
         setTimeout(() => {
             location.reload();
-        }, 3000);
+        }, 1000);
     </script>
 </body>
 </html>
