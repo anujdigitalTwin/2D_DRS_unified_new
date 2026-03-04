@@ -1,0 +1,534 @@
+import base64
+import os
+from typing import Optional
+
+from fastapi import APIRouter, Body, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+
+from utils.annotation_server_state import annotation_state
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(BASE_DIR)
+
+router = APIRouter()
+
+
+def _render_review_page(image_b64: Optional[str]) -> str:
+    if image_b64:
+        image_block = f"""
+        <img src="data:image/jpeg;base64,{image_b64}" width="720"/>
+        <br><br>
+        <button onclick="sendDecision('approve')" style="padding:15px;">Approve</button>
+        <button onclick="sendDecision('reject')" style="padding:15px;">Reject</button>
+        """
+    else:
+        image_block = "<p>Waiting for frame from pipeline...</p>"
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <title>Ball Detection Review Panel</title>
+</head>
+<body style="text-align:center; font-family: Arial;">
+    <h2>Ball Detection Review</h2>
+    <div style="font-size:16px; margin-bottom:10px;">
+        Current Time: <span id="currentTime"></span>
+    </div>
+    {image_block}
+
+    <script>
+        function updateTime() {{
+            const now = new Date();
+            const formatted = now.toLocaleString();
+            document.getElementById("currentTime").textContent = formatted;
+        }}
+
+        updateTime();
+
+        function sendDecision(decision) {{
+            fetch("decision", {{
+                method: "POST",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{ decision: decision }})
+            }}).then(() => {{
+                if (decision === "reject") {{
+                    window.location.href = "video_select";
+                }} else {{
+                    alert("Decision submitted!");
+                    location.reload();
+                }}
+            }});
+        }}
+
+        setTimeout(() => {{
+            location.reload();
+        }}, 1000);
+    </script>
+</body>
+</html>
+"""
+
+
+VIDEO_TEMPLATE = """<!DOCTYPE html>
+<html>
+<head>
+    <title>Fast Video Annotator</title>
+    <style>
+        body { font-family: Arial; margin: 20px; }
+        #canvas { border: 2px solid #333; cursor: crosshair; image-rendering: pixelated; }
+        .controls { margin: 20px 0; }
+        button { padding: 10px 20px; margin: 5px; font-size: 16px; }
+        .primary-btn { background-color: #28a745; color: white; font-weight: bold; }
+        #info { font-size: 20px; font-weight: bold; color: #0066cc; }
+        #status { font-size: 14px; color: #666; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <h1>🚀 Ball Detection Annotator</h1>
+    <div id="status">Loading video from pipeline...</div>
+    
+    <canvas id="canvas" width="960" height="540"></canvas>
+    
+    <div class="controls">
+        <button onclick="prevFrame()">⏮ Prev</button>
+        <span id="frameInfo">Frame: 0 / 0</span>
+        <button onclick="nextFrame()">Next ⏭</button>
+        <button onclick="getDataframe()">📊 Preview Data</button>
+    </div>
+    
+    <div class="controls">
+        <button class="primary-btn" onclick="submitAnnotations()">✅ Submit Annotations</button>
+    </div>
+    
+    <div id="info">Click on ball to label (L=1.0, R=0.5, M=0.0)</div>
+    <pre id="dataframe" style="display:none; background:#f5f5f5; padding:10px; max-height:400px; overflow:auto;"></pre>
+    <script>
+        let ws = null;
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let currentFrame = 0, nframes = 0;
+        let videoWidth = 0, videoHeight = 0;
+        let frameImage = null;
+        let clickAnim = { x: -1, y: -1, radius: 0, confidence: 0, alpha: 0 };
+        
+        // Auto-load video on page load
+        window.addEventListener('load', () => {
+            loadVideoFromServer();
+        });
+        
+        function updateStatus(msg) {
+            document.getElementById('status').textContent = msg;
+        }
+        
+        function loadVideoFromServer() {
+            updateStatus('Connecting to annotation server...');
+            
+            // Get video path from server
+            fetch('/annotation_server/get_video_path')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.error) {
+                        updateStatus('❌ No video path configured: ' + data.error);
+                        return;
+                    }
+                    const videoPath = data.video_path;
+                    updateStatus(`📹 Loading video: ${videoPath}`);
+                    loadVideoFromPath(videoPath);
+                })
+                .catch(err => {
+                    updateStatus('❌ Failed to get video path: ' + err);
+                });
+        }
+        
+        function loadVideoFromPath(videoPath) {
+            // Call endpoint to load video from disk path
+            fetch('/load_video_from_path', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ video_path: videoPath })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.error) {
+                        updateStatus('❌ Failed to load video: ' + data.error);
+                        return;
+                    }
+                    initializeWebSocket();
+                    nframes = data.nframes;
+                    videoWidth = data.width;
+                    videoHeight = data.height;
+                    document.getElementById('frameInfo').textContent = `Frame: 0 / ${nframes}`;
+                    updateStatus(`✅ Loaded ${nframes} frames (${videoWidth}x${videoHeight}). Click to annotate!`);
+                    gotoFrame(0);
+                })
+                .catch(err => {
+                    updateStatus('❌ Error loading video: ' + err);
+                });
+        }
+        
+        function initializeWebSocket() {
+            if (ws) ws.close();
+            ws = new WebSocket(`ws://${location.host}/ws`);
+            ws.onmessage = handleFrameMessage;
+            ws.onerror = (err) => {
+                updateStatus('⚠️ WebSocket error: ' + err);
+            };
+        }
+        
+        function handleFrameMessage(e) {
+            const data = JSON.parse(e.data);
+            if (data.type === 'frame') {
+                videoWidth = data.width;
+                videoHeight = data.height;
+                frameImage = new Image();
+                frameImage.src = data.image;
+                currentFrame = data.frame;
+                document.getElementById('frameInfo').textContent = `Frame: ${data.frame} / ${nframes}`;
+                const label = data.label;
+                document.getElementById('info').textContent = 
+                    `x: ${label.x}, y: ${label.y}, conf: ${label.confidence.toFixed(1)} (${videoWidth}x${videoHeight})`;
+            }
+        }
+        
+        canvas.addEventListener('mousedown', e => {
+            const rect = canvas.getBoundingClientRect();
+            const canvasX = e.clientX - rect.left;
+            const canvasY = e.clientY - rect.top;
+            const scaleX = videoWidth / canvas.width;
+            const scaleY = videoHeight / canvas.height;
+            const x = Math.floor(canvasX * scaleX);
+            const y = Math.floor(canvasY * scaleY);
+            
+            let conf = 1.0;
+            if (e.button === 2) conf = 0.5;
+            else if (e.button === 1) conf = 0.0;
+            
+            clickAnim.x = canvasX;
+            clickAnim.y = canvasY;
+            clickAnim.confidence = conf;
+            clickAnim.radius = 8;
+            clickAnim.alpha = 1.0;
+            
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    cmd: 'label',
+                    frame: currentFrame,
+                    x: x,
+                    y: y,
+                    confidence: conf
+                }));
+            }
+            gotoFrame(currentFrame);
+        });
+        
+        canvas.addEventListener('contextmenu', e => e.preventDefault());
+        
+        function animate() {
+            if (frameImage) {
+                ctx.drawImage(frameImage, 0, 0, canvas.width, canvas.height);
+            }
+            
+            if (clickAnim.alpha > 0) {
+                ctx.save();
+                ctx.globalAlpha = clickAnim.alpha;
+                
+                if (clickAnim.confidence === 1.0) {
+                    ctx.strokeStyle = '#ff4444';
+                    ctx.lineWidth = 4;
+                    ctx.shadowColor = '#ff4444';
+                    ctx.shadowBlur = 15;
+                } else if (clickAnim.confidence === 0.5) {
+                    ctx.strokeStyle = '#ffaa00';
+                    ctx.lineWidth = 3;
+                    ctx.shadowColor = '#ffaa00';
+                    ctx.shadowBlur = 10;
+                }
+                
+                ctx.beginPath();
+                ctx.arc(clickAnim.x, clickAnim.y, clickAnim.radius, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+                
+                clickAnim.radius += 1.5;
+                clickAnim.alpha -= 0.05;
+            }
+            requestAnimationFrame(animate);
+        }
+        animate();
+        
+        function gotoFrame(frame) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({cmd: 'goto_frame', frame: frame}));
+            }
+        }
+        
+        function prevFrame() { gotoFrame(Math.max(0, currentFrame - 1)); }
+        function nextFrame() { gotoFrame(Math.min(nframes - 1, currentFrame + 1)); }
+        
+        function getDataframe() {
+            fetch('/dataframe')
+                .then(r => r.json())
+                .then(data => {
+                    // data is already an array of records or error
+                    let displayData;
+                    if (Array.isArray(data)) {
+                        // Filter and display valid annotations
+                        displayData = data.filter(row => row.cx !== -1 && row.cy !== -1);
+                        const total = data.length;
+                        const valid = displayData.length;
+                        const header = `📊 Dataframe Preview\nTotal frames: ${total}, Valid annotations: ${valid}\nFormat: ["frame", "cx", "cy", "method"]\n---\n`;
+                        document.getElementById('dataframe').textContent = header + JSON.stringify(displayData, null, 2);
+                    } else if (data.error) {
+                        document.getElementById('dataframe').textContent = '❌ ' + data.error;
+                    } else {
+                        document.getElementById('dataframe').textContent = JSON.stringify(data, null, 2);
+                    }
+                    document.getElementById('dataframe').style.display = 'block';
+                })
+                .catch(err => {
+                    document.getElementById('dataframe').textContent = '❌ Error: ' + err;
+                    document.getElementById('dataframe').style.display = 'block';
+                });
+        }
+        
+        function submitAnnotations() {
+            updateStatus('📤 Submitting annotations...');
+            fetch('/dataframe')
+                .then(r => r.json())
+                .then(data => {
+                    // Parse dataframe JSON
+                    let annotations = data;
+                    if (typeof data === 'string') {
+                        annotations = JSON.parse(data);
+                    }
+                    
+                    // Validate and filter: exclude frames with cx == -1 or cy == -1
+                    if (!Array.isArray(annotations)) {
+                        throw new Error('Invalid dataframe format');
+                    }
+                    
+                    const filtered = annotations.filter(row => 
+                        row.cx !== -1 && row.cy !== -1 && 
+                        row.frame !== undefined && row.frame !== null
+                    );
+                    
+                    if (filtered.length === 0) {
+                        updateStatus('❌ No valid annotations (all frames have cx or cy == -1)');
+                        return;
+                    }
+                    
+                    console.log(`Submitting ${filtered.length} valid annotations (out of ${annotations.length} total)`);
+                    
+                    return fetch('/annotation_server/submit_annotations', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ annotations: filtered })
+                    });
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.ok) {
+                        updateStatus(`✅ Annotations submitted! Valid frames: ${data.valid_annotations}/${data.total_frames_received}`);
+                        alert(`Submitted ${data.valid_annotations} valid annotations (format: ${data.columns_matched.join(', ')})`);
+                    } else {
+                        updateStatus('❌ ' + (data.error || data.detail || 'Submission failed'));
+                    }
+                })
+                .catch(err => {
+                    updateStatus('❌ Error submitting: ' + err);
+                    console.error(err);
+                });
+        }
+    </script>
+
+</body>
+</html>
+"""
+
+
+@router.get("/", response_class=HTMLResponse)
+def review_page():
+    snap = annotation_state.snapshot()
+    image = snap["latest_image"]
+    encoded = base64.b64encode(image).decode("utf-8") if image else None
+    return HTMLResponse(_render_review_page(encoded))
+
+
+@router.post("/review")
+def receive_image(body: bytes = Body(...)):
+    annotation_state.start_review(body)
+    return JSONResponse({"status": "image received"})
+
+
+@router.post("/send_video_path")
+def receive_video_path(payload: dict = Body(...)):
+    video_path = payload.get("video_path")
+    if not video_path or not isinstance(video_path, str):
+        raise HTTPException(status_code=400, detail="Missing or invalid 'video_path'")
+    annotation_state.set_video_path(video_path)
+    return JSONResponse({"status": "video path stored"})
+
+
+@router.get("/video_select", response_class=HTMLResponse)
+def video_select_page():
+    return HTMLResponse(VIDEO_TEMPLATE)
+
+
+@router.get("/video_stream")
+def video_stream():
+    snap = annotation_state.snapshot()
+    video_path = snap["input_video_path"]
+    if not video_path:
+        raise HTTPException(status_code=400, detail="No video path set")
+
+    resolved_path = video_path
+    if not os.path.isabs(resolved_path):
+        resolved_path = os.path.normpath(os.path.join(PROJECT_ROOT, resolved_path))
+
+    if not os.path.exists(resolved_path):
+        raise HTTPException(status_code=404, detail=f"File not found: {resolved_path}")
+
+    return FileResponse(resolved_path, media_type="video/mp4", filename=os.path.basename(resolved_path))
+
+
+@router.post("/select_frame")
+def select_frame(payload: dict = Body(...)):
+    frame_index = payload.get("frame_index")
+    if frame_index is None or not isinstance(frame_index, int):
+        raise HTTPException(status_code=400, detail="Missing or invalid 'frame_index'")
+    annotation_state.set_selected_frame(frame_index)
+    return JSONResponse({"status": "frame stored"})
+
+
+@router.post("/decision")
+def decision(payload: dict = Body(...)):
+    dec = payload.get("decision")
+    if dec not in ("approve", "reject", None):
+        raise HTTPException(status_code=400, detail="Invalid decision")
+    annotation_state.set_decision(dec)
+    return JSONResponse({"status": "decision stored"})
+
+
+@router.get("/get_decision")
+def get_decision():
+    snap = annotation_state.snapshot()
+    selected = snap["selected_frame_index"]
+    return JSONResponse(
+        {
+            "decision": snap["decision"],
+            "frame_index": (selected + 1) if isinstance(selected, int) else None,
+        }
+    )
+
+
+@router.get("/get_video_path")
+def get_video_path():
+    """Retrieve the configured video path for annotation"""
+    snap = annotation_state.snapshot()
+    video_path = snap["input_video_path"]
+    if not video_path:
+        return JSONResponse({"error": "No video path configured"}, status_code=400)
+    return JSONResponse({"video_path": video_path, "ok": True})
+
+
+@router.get("/get_annotated_dataframe")
+def get_annotated_dataframe():
+    """Retrieve the annotated dataframe in format matching ball_detections_df"""
+    import pandas as pd
+    
+    snap = annotation_state.snapshot()
+    annotated_json = snap.get("annotated_df")
+    
+    if not annotated_json:
+        return JSONResponse({
+            "error": "No annotated dataframe available",
+            "status": "annotation_pending"
+        }, status_code=400)
+    
+    try:
+        # Parse JSON and reconstruct DataFrame
+        df = pd.read_json(annotated_json, orient="records")
+        
+        # Validate format: must have [frame, cx, cy, method]
+        required_cols = ["frame", "cx", "cy", "method"]
+        if not all(col in df.columns for col in required_cols):
+            raise ValueError(f"Invalid dataframe columns: {df.columns.tolist()}")
+        
+        # Filter out any frames with -1 values (shouldn't happen, but safety check)
+        df = df[(df["cx"] != -1) & (df["cy"] != -1)].copy()
+        
+        if len(df) == 0:
+            return JSONResponse({
+                "error": "No valid annotations (all frames have cx or cy == -1)",
+                "status": "validation_failed"
+            }, status_code=400)
+        
+        return JSONResponse({
+            "ok": True,
+            "data": df.to_dict(orient="records"),
+            "count": len(df),
+            "columns": required_cols,
+            "status": "success"
+        })
+    except Exception as e:
+        return JSONResponse({
+            "error": f"Failed to retrieve annotated dataframe: {str(e)}",
+            "status": "error"
+        }, status_code=500)
+
+
+@router.post("/submit_annotations")
+def submit_annotations(payload: dict = Body(...)):
+    """Receive annotated dataframe from client and signal completion"""
+    import pandas as pd
+    
+    annotations = payload.get("annotations")
+    if not annotations:
+        raise HTTPException(status_code=400, detail="Missing annotations data")
+    
+    # Validate dataframe format matches ball_detections_df
+    try:
+        df = pd.DataFrame(annotations)
+        
+        # Ensure required columns
+        required_cols = ["frame", "cx", "cy", "method"]
+        if not all(col in df.columns for col in required_cols):
+            raise ValueError(f"Missing required columns. Expected: {required_cols}")
+        
+        # Filter out frames with invalid annotations (cx == -1 or cy == -1)
+        df_filtered = df[(df["cx"] != -1) & (df["cy"] != -1)].copy()
+        
+        if len(df_filtered) == 0:
+            raise ValueError("No valid annotations found (all frames have cx or cy == -1)")
+        
+        # Ensure proper types and column order
+        df_filtered["frame"] = df_filtered["frame"].astype(int)
+        df_filtered["cx"] = df_filtered["cx"].astype(float)
+        df_filtered["cy"] = df_filtered["cy"].astype(float)
+        df_filtered["method"] = df_filtered["method"].astype(str)
+        
+        # Enforce column order: [frame, cx, cy, method]
+        df_filtered = df_filtered[["frame", "cx", "cy", "method"]]
+        
+        # CRITICAL: Store dataframe BEFORE setting decision to prevent race condition
+        # If decision is checked before dataframe is stored, Phase 2 gets None
+        try:
+            annotation_state.set_annotated_df(df_filtered.to_json(orient="records"))
+        finally:
+            # Always set decision to prevent deadlock, even if set_annotated_df fails
+            annotation_state.set_decision("annotation_complete")
+        
+        print(f"✅ Received {len(annotations)} annotated frames")
+        print(f"✅ Valid annotations (cx != -1 and cy != -1): {len(df_filtered)} frames")
+        print(f"Format validation: {required_cols}")
+        
+        return JSONResponse({
+            "ok": True, 
+            "status": "Annotations received and validated",
+            "total_frames_received": len(annotations),
+            "valid_annotations": len(df_filtered),
+            "columns_matched": required_cols
+        })
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Data validation error: {str(e)}")
