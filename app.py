@@ -2,6 +2,8 @@ import io
 import os
 import json
 import base64
+import tempfile
+import threading
 from typing import List, Literal, Optional
 
 import cv2
@@ -9,11 +11,12 @@ import numpy as np
 ##########################
 from fastapi.requests import Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 import traceback
 #######################
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends, WebSocket, Body
 from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -23,6 +26,14 @@ from utils.drs_review_server import router as review_server_router
 # Service-to-service Auth Server integration (OAuth client credentials)
 from service_auth.integrations.fastapi import install_auth, get_auth_server_client
 from service_auth import AuthServerRequestError, ServiceTokenAcquisitionError
+
+# Annotation components
+from pydantic import BaseModel, ValidationError
+from starlette.concurrency import run_in_threadpool
+from ultralytics import YOLO
+from utils.drs_review_server import router as review_server_router
+from utils.annotation_server import router as annotation_server_router
+from utils.annotation_server_state import annotation_state
 
 # Load environment variables from .env
 from dotenv import load_dotenv
@@ -40,10 +51,42 @@ BALLTRACK_DIR = os.path.join(DATA_ROOT, "balltracking")
 # Load once at startup
 model = YOLO(MODEL_PATH)
 app = FastAPI(title="Stump Detection API", version="1.0.0")
+
+# CORS middleware for annotation tool
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+
 install_auth(app)
 app.include_router(review_server_router, prefix="/review_server", tags=["review_server"])
+app.include_router(annotation_server_router, prefix="/annotation_server", tags=["annotation_server"])
 
-# ---- Helpers ----
+# ---- Annotation Tool Components ----
+class OptimizedAnnotator:
+    def __init__(self):
+        self.frames: List[np.ndarray] = []
+        self.info = {}  
+        self.nframes = 0
+        self.frameno = 0
+        self.frame_width = 0
+        self.frame_height = 0
+        self.videopath = None
+        self.preload_lock = threading.Lock()
+
+annotation_session = OptimizedAnnotator()
+
+def extract_frames_fast(videopath: str):
+    """Extract all frames once, store in memory"""
+    cap = cv2.VideoCapture(videopath)
+    frames = []
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    
+    while True:
+        ret, frame = cap.read()
+        if not ret: break
+        frames.append(frame)
+    
+    cap.release()
+    return frames, w, h
 def _decode_upload(file_bytes: bytes) -> np.ndarray:
     arr = np.frombuffer(file_bytes, dtype=np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
@@ -108,7 +151,139 @@ class BallTrackMeta(BaseModel):
     # reviewer: Literal['bowler', 'batsman', 'none']
     # reviewer: Optional[Literal['bowler', 'batsman', 'none']] = "none"
 
-# ---- Endpoints ----
+# ---- Annotation Endpoints ----
+@app.post("/upload")
+async def upload_video(video: UploadFile = File(...)):
+    global annotation_session
+    
+    # Temp file
+    temp_dir = tempfile.mkdtemp()
+    videopath = os.path.join(temp_dir, "video.mp4")
+    contents = await video.read()
+    with open(videopath, "wb") as f:
+        f.write(contents)
+    
+    if not os.path.exists(videopath):
+        return {"error": "Failed to save video"}
+    
+    # PRE-EXTRACT ALL FRAMES (the magic optimization)
+    with annotation_session.preload_lock:
+        annotation_session.frames, annotation_session.frame_width, annotation_session.frame_height = extract_frames_fast(videopath)
+        annotation_session.nframes = len(annotation_session.frames)
+        annotation_session.info = {i: {"x": -1, "y": -1, "confidence": 0.0} for i in range(annotation_session.nframes)}
+        annotation_session.frameno = 0
+        annotation_session.videopath = videopath
+    
+    print(f"✅ Preloaded {annotation_session.nframes} frames ({annotation_session.frame_width}x{annotation_session.frame_height})")
+    return {"status": "success", "nframes": annotation_session.nframes, "width": annotation_session.frame_width, "height": annotation_session.frame_height}
+
+@app.post("/load_video_from_path")
+async def load_video_from_path(payload: dict = Body(...)):
+    """Load video from a disk file path (used by LBWDetection pipeline)"""
+    global annotation_session
+    
+    video_path = payload.get("video_path")
+    if not video_path:
+        return {"error": "Missing video_path"}
+    
+    if not os.path.exists(video_path):
+        return {"error": f"Video file not found: {video_path}"}
+    
+    try:
+        # PRE-EXTRACT ALL FRAMES
+        with annotation_session.preload_lock:
+            annotation_session.frames, annotation_session.frame_width, annotation_session.frame_height = extract_frames_fast(video_path)
+            annotation_session.nframes = len(annotation_session.frames)
+            annotation_session.info = {i: {"x": -1, "y": -1, "confidence": 0.0} for i in range(annotation_session.nframes)}
+            annotation_session.frameno = 0
+            annotation_session.videopath = video_path
+        
+        print(f"✅ Loaded video from path: {video_path}")
+        print(f"✅ Extracted {annotation_session.nframes} frames ({annotation_session.frame_width}x{annotation_session.frame_height})")
+        return {
+            "ok": True,
+            "status": "success",
+            "nframes": annotation_session.nframes,
+            "width": annotation_session.frame_width,
+            "height": annotation_session.frame_height
+        }
+    except Exception as e:
+        print(f"❌ Failed to load video from path: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to load video: {str(e)}")
+
+@app.websocket("/ws")
+async def websocket(websocket: WebSocket):
+    from utils.utils_for_imgLabel import show_image
+    
+    await websocket.accept()
+    try:
+        while True:
+            data = await websocket.receive_json()
+            cmd = data["cmd"]
+            
+            if cmd == "goto_frame":
+                frame_idx = max(0, min(annotation_session.nframes - 1, data["frame"]))
+                annotation_session.frameno = frame_idx
+                
+                # Get frame (BGR format)
+                frame = annotation_session.frames[frame_idx].copy()
+                x, y = annotation_session.info[frame_idx]["x"], annotation_session.info[frame_idx]["y"]
+                
+                # Pass BGR frame to showimage (no RGB conversion needed)
+                frame = show_image(frame, frame_idx, x, y, annotation_session.info[frame_idx]["confidence"])
+                
+                # FAST JPEG encoding - BGR → JPEG directly
+                _, img_encoded = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                img_b64 = base64.b64encode(img_encoded.tobytes()).decode()
+                
+                await websocket.send_json({
+                    "type": "frame",
+                    "frame": frame_idx,
+                    "image": f"data:image/jpeg;base64,{img_b64}",
+                    "width": annotation_session.frame_width,
+                    "height": annotation_session.frame_height,
+                    "label": annotation_session.info[frame_idx]
+                })
+            
+            elif cmd == "label":
+                frame = data["frame"]
+                annotation_session.info[frame]["x"] = int(data["x"])
+                annotation_session.info[frame]["y"] = int(data["y"])
+                annotation_session.info[frame]["confidence"] = float(data["confidence"])
+                print(f"Label saved: frame {frame}, x:{data['x']}, y:{data['y']}, conf:{data['confidence']}")
+    except Exception as e:
+        print(f"WebSocket error: {e}")
+
+@app.get("/dataframe")
+async def get_dataframe():
+    import pandas as pd
+    if annotation_session.nframes == 0:
+        return {"error": "No video uploaded"}
+    
+    # Filter only frames with valid annotations (cx != -1 and cy != -1)
+    df_data = []
+    for frame, label in annotation_session.info.items():
+        # Skip frames with no annotation (default values are -1)
+        if label["x"] != -1 and label["y"] != -1:
+            df_data.append({
+                "frame": frame + 1,  # Convert to 1-based frame numbering
+                "cx": label["x"],
+                "cy": label["y"],
+                "method": "annotation"
+            })
+    
+    if not df_data:
+        return {"error": "No annotations found"}
+    
+    df = pd.DataFrame(df_data)
+    # Ensure proper column order and types
+    df = df[["frame", "cx", "cy", "method"]]
+    df["frame"] = df["frame"].astype(int)
+    df["cx"] = df["cx"].astype(float)
+    df["cy"] = df["cy"].astype(float)
+    return df.to_json(orient="records")
+
+# ---- General Endpoints ----
 @app.get("/health")
 def health():
     return {"ok": True, "model": MODEL_PATH}
@@ -327,3 +502,4 @@ async def global_exception_handler(request: Request, exc: Exception):
             "path": str(request.url)
         }
     )
+

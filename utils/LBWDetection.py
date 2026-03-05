@@ -1,5 +1,7 @@
 import os
 import json
+import time
+import sys
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 import sys
 import traceback
@@ -28,6 +30,7 @@ from filterpy.kalman import KalmanFilter
 from scipy.linalg import inv
 from sklearn.covariance import EmpiricalCovariance
 warnings.filterwarnings('ignore')
+from utils.annotate import annotate_image
 # RT-DETR inference is no longer required for delivery trimming; the
 # motion_trim6 module operates directly on the raw input video.  The import
 # is kept here for reference but not actually used.
@@ -71,6 +74,113 @@ def handle_exception_and_logging(func):
             logger.error(f"Traceback:\n{traceback_str}")
             raise
     return wrapper
+
+from utils.annotation_server_state import annotation_state
+
+
+def send_annotated_image_for_check(annotated_image_path: str, input_video_path: str):
+    load_dotenv()
+    review_timeout = int(os.getenv("REVIEW_TIMEOUT", "15"))  # Phase 1: brief timeout for approve/reject decision
+
+    frame = cv2.imread(annotated_image_path)
+
+    success, buffer = cv2.imencode(".jpg", frame)
+    if not success:
+        return None, None
+
+    image_bytes = buffer.tobytes()
+
+    # Send frame + video path into the in-process review server state.
+    annotation_state.start_annotation(image_bytes)
+    annotation_state.set_video_path(input_video_path)
+
+    # Phase 1: Wait for approve OR reject (with timeout)
+    print("📌 Phase 1: Waiting for reviewer decision (approve/reject)...")
+    start_time = time.time()
+
+    while True:
+        try:
+            snap = annotation_state.snapshot()
+            decision = snap.get("decision")
+
+            # ✅ APPROVE → exit immediately
+            if decision == "approve":
+                print("✅ Reviewer approved.")
+                return "approve", None
+
+            # ✅ REJECT BUTTON PRESSED → switch to infinite wait for annotation submission
+            if decision == "reject":
+                print("❌ Reviewer rejected. Waiting for annotation submission...")
+                break
+
+        except Exception as e:
+            print(f"Error in Phase 1: {e}")
+            pass
+
+        # Only enforce timeout in Phase 1 (review decision)
+        if time.time() - start_time > review_timeout:
+            print("⌛ Timeout waiting for reviewer decision.")
+            return None, None
+
+        time.sleep(1)
+
+    # Phase 2: Wait for user to submit annotations (INFINITE wait - no timeout)
+    print("📌 Phase 2: Waiting for annotated dataframe submission...")
+
+    while True:
+        try:
+            snap = annotation_state.snapshot()
+            decision = snap.get("decision")
+
+            # ✅ ANNOTATION SUBMITTED - Retrieve the dataframe
+            if decision == "annotation_complete":
+                annotated_json = annotation_state.get_annotated_df()
+                
+                if annotated_json:
+                    try:
+                        # Parse JSON back to DataFrame
+                        df_list = json.loads(annotated_json)
+                        new_df = pd.DataFrame(df_list)
+                        
+                        # VALIDATION: Ensure required columns present
+                        required_cols = ["frame", "cx", "cy", "method"]
+                        if not all(col in new_df.columns for col in required_cols):
+                            print(f"❌ Invalid dataframe columns: {list(new_df.columns)}. Expected: {required_cols}")
+                            return None, None
+                        
+                        # Enforce column order and types
+                        new_df = new_df[["frame", "cx", "cy", "method"]]
+                        new_df["frame"] = new_df["frame"].astype(int)
+                        new_df["cx"] = new_df["cx"].astype(float)
+                        new_df["cy"] = new_df["cy"].astype(float)
+                        new_df["method"] = new_df["method"].astype(str)
+                        
+                        print(f"✅ Annotation Completed: Retrieved {len(new_df)} annotated frames")
+                        print(f"   Columns: {list(new_df.columns)}")
+                        print(f"   Frame range: {new_df['frame'].min()} - {new_df['frame'].max()}")
+                        
+                        # Return dataframe for assignment to self.ball_detections_df in _collect_data_from_video
+                        return "reject_with_annotation", new_df
+                    except Exception as e:
+                        print(f"❌ Error parsing annotated dataframe: {e}")
+                        import traceback
+                        traceback.print_exc()
+                        return None, None
+                
+        except Exception as e:
+            print(f"Error in Phase 2: {e}")
+            pass
+
+        # No timeout in Phase 2 - wait indefinitely for user annotation submission
+        time.sleep(1)
+
+
+
+
+
+
+
+
 
 @handle_exception_and_logging
 def mad(x):
@@ -1752,6 +1862,29 @@ class LBWDetectionModel:
         print(self.ball_detections_df)
         self.percentageDetections = len(self.ball_detections_df) / self.total_frames * 100.0
         print(f"✅ Detection Summary: {len(self.ball_detections_df)} / {self.total_frames} frames ({self.percentageDetections:.2f}%)")
+        
+        ## Send the detections for review:
+        annotated_image = annotate_image(self.stump_img_path, self.ball_detections_df)
+        print("This how the detections look right now:", annotated_image)
+
+        # Use abstracted annotation portal
+        #from utils.annotation_portal import review_ball_detections
+        #self.ball_detections_df = review_ball_detections(annotated_image, self.ball_detections_df, self.input_video_path)
+        result = send_annotated_image_for_check(annotated_image, self.input_video_path)
+
+        if result is None:
+            decision, new_df = None, None
+        else:
+            decision, new_df = result
+
+        if decision is None:
+            print("⌛ No review response received. Continuing normal flow.")
+        elif decision == "reject_with_annotation":
+            print(f"New Ball detections: {new_df}")
+            print("❌ Reviewer rejected.")
+            self.ball_detections_df = new_df
+        elif decision == "approve":
+            print("✅ Reviewer approved.")
         return
 
     @handle_exception_and_logging
@@ -3229,4 +3362,5 @@ class LBWDetectionModel:
 
             return f"Error in function '{func_name}' at line {line_number}: "
     
+
 

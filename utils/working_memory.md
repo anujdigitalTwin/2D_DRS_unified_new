@@ -207,3 +207,43 @@ face_back = true implementation for robustness
 has a lot of subfolders
 write a python script, to move all folders(and the content inside them) to /mnt/e2e-server-data/home/ubuntu/motion_trim_inputs/testing, testing folder is not inside motion_trim_inputs you will have to create it 
 after you have moved all of these videos, create a zip file of the testing video
+
+========================================================
+method 5
+1. trigger action - face_back && (wrist > elbow > shoulder) --> returns frame_idx
+<!-- 2. frame_idx - 3, frame_idx - 2, frame_idx - 1 a point of interest(hip as of now), y of POI should be be continously increasing, if false check the previous frames -->
+3. wrist acceleration exploitation
+4. gradient computed on length of bbox
+<!-- 2. wrist acceleration print -->
+<!-- 2. ?? this is unclear -->
+===========================================================================
+
+
+these have to occur at the same instance 
+For debugging information i want to - 
+print all of these values for each frame aside of the bbox of each player  - 
+1. trigger action - face_back && (wrist > elbow > shoulder)
+only consider people who have face_back
+2. positive gradient computed on the length of bbox
+2.1 highest length
+how will wrist acceleration be computed
+
+
+=====================
+1st case
+stump is not suprressed , umpire's gradient was being calculated
+after fixing it delivery frame wasnt detected, why 
+
+2nd case 
+gradient increased 2x, +32 then +30,  machine captured the last one(why), why was the absolute highest not captured 
+run on each video
+
+run and debug the video
+if the motion_trim7 is implemented as correctly and the results are incorrect then the logic is wrong
+what if there is a corner case in the logic,  
+
+=========================
+exploit pitch keypoints ?
+right now the pipeline is cropping the video before we send it to motion_trim(we cannot do the reverse ie we cannot motion_trim the video and then perform ROI cropping, that is the last resort, although if it's robust we can do that, even if you can what will be the logic, for coming up with the logic you will have to watch a lot of videos)
+umpire id = highest iou with lower stump bbox
+atleast one of the keypoint on the feet of the bowler will point to 
