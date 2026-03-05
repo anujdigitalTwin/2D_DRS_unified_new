@@ -14,7 +14,7 @@ PROJECT_ROOT = os.path.dirname(BASE_DIR)
 router = APIRouter()
 
 
-def _render_review_page(image_b64: Optional[str]) -> str:
+def _render_review_page(image_b64: Optional[str], completion_message: str = "") -> str:
     if image_b64:
         image_block = f"""
         <img src="data:image/jpeg;base64,{image_b64}" width="720"/>
@@ -23,7 +23,10 @@ def _render_review_page(image_b64: Optional[str]) -> str:
         <button onclick="sendDecision('reject')" style="padding:15px;">Reject</button>
         """
     else:
-        image_block = "<p>Waiting for frame from pipeline...</p>"
+        if completion_message:
+            image_block = completion_message
+        else:
+            image_block = "<p>Waiting for frame from pipeline...</p>"
 
     return f"""<!DOCTYPE html>
 <html>
@@ -60,6 +63,36 @@ def _render_review_page(image_b64: Optional[str]) -> str:
                 }}
             }});
         }}
+
+        // Check if annotations are completed and disable buttons if so
+        function checkCompletionStatus() {{
+            fetch("get_decision")
+                .then(r => r.json())
+                .then(data => {{
+                    if (data.decision === "annotation_complete") {{
+                        // Disable buttons and show completion message
+                        const buttons = document.querySelectorAll('button');
+                        buttons.forEach(btn => btn.disabled = true);
+                        buttons.forEach(btn => btn.style.opacity = '0.5');
+                        
+                        // Add a restart button
+                        const restartBtn = document.createElement('button');
+                        restartBtn.textContent = 'Start New Annotation';
+                        restartBtn.style.padding = '15px';
+                        restartBtn.style.backgroundColor = '#007bff';
+                        restartBtn.style.color = 'white';
+                        restartBtn.style.border = 'none';
+                        restartBtn.style.borderRadius = '4px';
+                        restartBtn.onclick = () => location.reload();
+                        document.body.appendChild(document.createElement('br'));
+                        document.body.appendChild(restartBtn);
+                    }}
+                }})
+                .catch(err => console.log('Status check failed:', err));
+        }}
+
+        // Check completion status on page load
+        checkCompletionStatus();
 
         setTimeout(() => {{
             location.reload();
@@ -331,6 +364,8 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
                     if (data.ok) {
                         updateStatus(`✅ Annotations submitted! Valid frames: ${data.valid_annotations}/${data.total_frames_received}`);
                         alert(`Submitted ${data.valid_annotations} valid annotations (format: ${data.columns_matched.join(', ')})`);
+                        // Redirect back to review page after successful submission
+                        window.location.href = '/annotation_server/';
                     } else {
                         updateStatus('❌ ' + (data.error || data.detail || 'Submission failed'));
                     }
@@ -351,8 +386,17 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
 def review_page():
     snap = annotation_state.snapshot()
     image = snap["latest_image"]
-    encoded = base64.b64encode(image).decode("utf-8") if image else None
-    return HTMLResponse(_render_review_page(encoded))
+    decision = snap["decision"]
+
+    # Check if annotations are completed
+    if decision == "annotation_complete":
+        encoded = None  # Don't show the old image
+        completion_message = "<p style='color: green; font-size: 18px; font-weight: bold;'>✅ Annotations completed successfully!</p><p>The pipeline has received your corrections.</p>"
+    else:
+        encoded = base64.b64encode(image).decode("utf-8") if image else None
+        completion_message = ""
+
+    return HTMLResponse(_render_review_page(encoded, completion_message))
 
 
 @router.post("/review")
