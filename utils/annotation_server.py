@@ -576,3 +576,4 @@ def submit_annotations(payload: dict = Body(...)):
         })
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Data validation error: {str(e)}")
+
