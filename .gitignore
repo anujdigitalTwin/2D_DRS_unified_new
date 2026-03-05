@@ -28,3 +28,4 @@ view_results_og.py
 utils/LBWDetection_backup.py
 .env
 .ipynb_checkpoints/
+nohup.out
