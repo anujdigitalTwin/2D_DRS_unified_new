@@ -303,6 +303,38 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
                 ctx.drawImage(thumbnailImages[currentFrame], 0, 0, canvas.width, canvas.height);
             }
             
+            // Persistent pointer: show where the user clicked (annotation) for this frame
+            const label = labels[currentFrame];
+            if (label && label.x !== -1 && label.y !== -1 && videoWidth > 0 && videoHeight > 0) {
+                const scaleX = canvas.width / videoWidth;
+                const scaleY = canvas.height / videoHeight;
+                const px = label.x * scaleX;
+                const py = label.y * scaleY;
+                ctx.save();
+                if (label.confidence === 1.0) {
+                    ctx.strokeStyle = '#ff4444';
+                    ctx.fillStyle = 'rgba(255, 68, 68, 0.4)';
+                } else if (label.confidence === 0.5) {
+                    ctx.strokeStyle = '#ffaa00';
+                    ctx.fillStyle = 'rgba(255, 170, 0, 0.4)';
+                } else {
+                    ctx.strokeStyle = '#888888';
+                    ctx.fillStyle = 'rgba(136, 136, 136, 0.4)';
+                }
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(px, py, 8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(px - 12, py);
+                ctx.lineTo(px + 12, py);
+                ctx.moveTo(px, py - 12);
+                ctx.lineTo(px, py + 12);
+                ctx.stroke();
+                ctx.restore();
+            }
+            
             if (clickAnim.alpha > 0) {
                 ctx.save();
                 ctx.globalAlpha = clickAnim.alpha;
