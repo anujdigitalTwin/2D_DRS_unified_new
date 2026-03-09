@@ -115,6 +115,7 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
         .primary-btn { background-color: #28a745; color: white; font-weight: bold; }
         #info { font-size: 20px; font-weight: bold; color: #0066cc; }
         #status { font-size: 14px; color: #666; margin-top: 10px; }
+        #timeline { width: 100%; margin: 10px 0; cursor: pointer; }
     </style>
 </head>
 <body>
@@ -123,6 +124,9 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
     
     <canvas id="canvas" width="960" height="540"></canvas>
     
+    <div class="controls">
+        <input type="range" id="timeline" min="0" max="0" value="0" style="display:none;">
+    </div>
     <div class="controls">
         <button onclick="prevFrame()">⏮ Prev</button>
         <span id="frameInfo">Frame: 0 / 0</span>
@@ -143,6 +147,10 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
         let currentFrame = 0, nframes = 0;
         let videoWidth = 0, videoHeight = 0;
         let frameImage = null;
+        let fullResFrame = -1;
+        let thumbnailImages = {};
+        let labels = {};
+        let thumbnailsReady = false;
         let clickAnim = { x: -1, y: -1, radius: 0, confidence: 0, alpha: 0 };
         
         // Auto-load video on page load
@@ -192,8 +200,17 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
                     videoWidth = data.width;
                     videoHeight = data.height;
                     document.getElementById('frameInfo').textContent = `Frame: 0 / ${nframes}`;
-                    updateStatus(`✅ Loaded ${nframes} frames (${videoWidth}x${videoHeight}). Click to annotate!`);
-                    gotoFrame(0);
+                    updateStatus(`📥 Loading ${nframes} thumbnails for timeline...`);
+                    const timeline = document.getElementById('timeline');
+                    timeline.max = Math.max(0, nframes - 1);
+                    timeline.style.display = 'block';
+                    const sendThumbRequest = () => {
+                        if (ws && ws.readyState === WebSocket.OPEN) {
+                            ws.send(JSON.stringify({ cmd: 'request_thumbnails' }));
+                        }
+                    };
+                    if (ws.readyState === WebSocket.OPEN) sendThumbRequest();
+                    else ws.addEventListener('open', sendThumbRequest);
                 })
                 .catch(err => {
                     updateStatus('❌ Error loading video: ' + err);
@@ -216,11 +233,33 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
                 videoHeight = data.height;
                 frameImage = new Image();
                 frameImage.src = data.image;
+                fullResFrame = data.frame;
                 currentFrame = data.frame;
+                labels[data.frame] = data.label;
                 document.getElementById('frameInfo').textContent = `Frame: ${data.frame} / ${nframes}`;
-                const label = data.label;
+                document.getElementById('timeline').value = data.frame;
+                updateInfoLabel(data.label);
+            } else if (data.type === 'frame_batch') {
+                for (const f of data.frames) {
+                    const img = new Image();
+                    img.src = f.image;
+                    thumbnailImages[f.frame_index] = img;
+                    labels[f.frame_index] = f.label;
+                }
+            } else if (data.type === 'thumbnails_complete') {
+                thumbnailsReady = true;
+                updateStatus(`✅ Loaded ${data.nframes} frames. Use timeline or Prev/Next to navigate. Click to annotate!`);
+                gotoFrame(0);
+            } else if (data.type === 'error') {
+                updateStatus('❌ ' + (data.message || 'Unknown error'));
+            }
+        }
+        function updateInfoLabel(label) {
+            if (label) {
                 document.getElementById('info').textContent = 
                     `x: ${label.x}, y: ${label.y}, conf: ${label.confidence.toFixed(1)} (${videoWidth}x${videoHeight})`;
+            } else {
+                document.getElementById('info').textContent = `Frame ${currentFrame} (${videoWidth}x${videoHeight})`;
             }
         }
         
@@ -258,8 +297,10 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
         canvas.addEventListener('contextmenu', e => e.preventDefault());
         
         function animate() {
-            if (frameImage) {
+            if (fullResFrame === currentFrame && frameImage && frameImage.complete) {
                 ctx.drawImage(frameImage, 0, 0, canvas.width, canvas.height);
+            } else if (thumbnailImages[currentFrame] && thumbnailImages[currentFrame].complete) {
+                ctx.drawImage(thumbnailImages[currentFrame], 0, 0, canvas.width, canvas.height);
             }
             
             if (clickAnim.alpha > 0) {
@@ -291,13 +332,28 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
         animate();
         
         function gotoFrame(frame) {
+            frame = Math.max(0, Math.min(nframes - 1, frame));
+            currentFrame = frame;
+            document.getElementById('timeline').value = frame;
+            document.getElementById('frameInfo').textContent = `Frame: ${frame} / ${nframes}`;
+            if (labels[frame]) updateInfoLabel(labels[frame]);
             if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({cmd: 'goto_frame', frame: frame}));
+                ws.send(JSON.stringify({ cmd: 'goto_frame', frame: frame }));
             }
         }
         
-        function prevFrame() { gotoFrame(Math.max(0, currentFrame - 1)); }
-        function nextFrame() { gotoFrame(Math.min(nframes - 1, currentFrame + 1)); }
+        function prevFrame() { gotoFrame(currentFrame - 1); }
+        function nextFrame() { gotoFrame(currentFrame + 1); }
+        
+        document.getElementById('timeline').addEventListener('input', (e) => {
+            const frame = parseInt(e.target.value);
+            currentFrame = frame;
+            document.getElementById('frameInfo').textContent = `Frame: ${frame} / ${nframes}`;
+            if (labels[frame]) updateInfoLabel(labels[frame]);
+        });
+        document.getElementById('timeline').addEventListener('change', (e) => {
+            gotoFrame(parseInt(e.target.value));
+        });
         
         function getDataframe() {
             fetch('/dataframe')

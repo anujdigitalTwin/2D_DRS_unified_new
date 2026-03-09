@@ -210,6 +210,9 @@ async def load_video_from_path(payload: dict = Body(...)):
         print(f"❌ Failed to load video from path: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to load video: {str(e)}")
 
+THUMB_W, THUMB_H = 320, 180
+THUMB_BATCH_SIZE = 50
+
 @app.websocket("/ws")
 async def websocket(websocket: WebSocket):
     from utils.utils_for_imgLabel import show_image
@@ -220,7 +223,39 @@ async def websocket(websocket: WebSocket):
             data = await websocket.receive_json()
             cmd = data["cmd"]
             
-            if cmd == "goto_frame":
+            if cmd == "request_thumbnails":
+                if annotation_session.nframes == 0:
+                    await websocket.send_json({"type": "error", "message": "No video loaded"})
+                    continue
+                n = annotation_session.nframes
+                total_batches = (n + THUMB_BATCH_SIZE - 1) // THUMB_BATCH_SIZE
+                for batch_start in range(0, n, THUMB_BATCH_SIZE):
+                    batch_end = min(batch_start + THUMB_BATCH_SIZE, n)
+                    frames_batch = []
+                    for i in range(batch_start, batch_end):
+                        frame = annotation_session.frames[i].copy()
+                        x = annotation_session.info[i]["x"]
+                        y = annotation_session.info[i]["y"]
+                        conf = annotation_session.info[i]["confidence"]
+                        frame = show_image(frame, i, x, y, conf)
+                        thumb = cv2.resize(frame, (THUMB_W, THUMB_H), interpolation=cv2.INTER_AREA)
+                        _, enc = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 60])
+                        img_b64 = base64.b64encode(enc.tobytes()).decode()
+                        frames_batch.append({
+                            "frame_index": i,
+                            "image": f"data:image/jpeg;base64,{img_b64}",
+                            "label": annotation_session.info[i]
+                        })
+                    batch_idx = batch_start // THUMB_BATCH_SIZE
+                    await websocket.send_json({
+                        "type": "frame_batch",
+                        "batch": batch_idx,
+                        "total_batches": total_batches,
+                        "frames": frames_batch
+                    })
+                await websocket.send_json({"type": "thumbnails_complete", "nframes": n})
+            
+            elif cmd == "goto_frame":
                 frame_idx = max(0, min(annotation_session.nframes - 1, data["frame"]))
                 annotation_session.frameno = frame_idx
                 
