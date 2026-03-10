@@ -96,7 +96,7 @@ def _render_review_page(image_b64: Optional[str], completion_message: str = "") 
 
         setTimeout(() => {{
             location.reload();
-        }}, 1000);
+        }}, 3000);
     </script>
 </body>
 </html>
