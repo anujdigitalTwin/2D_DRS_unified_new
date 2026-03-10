@@ -16,9 +16,19 @@
         <input type="file" id="videoUpload" accept="video/*">
         <button onclick="uploadVideo()">Load Video</button>
     </div>
-    
-    <canvas id="canvas" width="960" height="540"></canvas>
-    
+
+    <!-- Two-canvas layout: left = current frame, right = last frame overview -->
+    <div style="display: flex; gap: 20px; align-items: flex-start;">
+        <div>
+            <h3>Current Frame (annotating)</h3>
+            <canvas id="canvasCurrent" width="960" height="540"></canvas>
+        </div>
+        <div>
+            <h3>Final Frame (all points overview)</h3>
+            <canvas id="canvasFinal" width="960" height="540"></canvas>
+        </div>
+    </div>
+
     <div class="controls">
         <button onclick="prevFrame()">⏮ Prev</button>
         <span id="frameInfo">Frame: 0 / 0</span>
@@ -30,23 +40,26 @@
     <pre id="dataframe" style="display:none; background:#f5f5f5; padding:10px; max-height:400px; overflow:auto;"></pre>
     <script>
         const ws = new WebSocket(`ws://${location.host}/ws`);
-        const canvas = document.getElementById('canvas');
-        const ctx = canvas.getContext('2d');
+        const canvasCurrent = document.getElementById('canvasCurrent');
+        const ctxCurrent = canvasCurrent.getContext('2d');
+        const canvasFinal = document.getElementById('canvasFinal');
+        const ctxFinal = canvasFinal.getContext('2d');
         let currentFrame = 0, nframes = 0;
         let videoWidth = 0, videoHeight = 0;
         
-        // Store current frame image for overlay
-        let frameImage = null;
+        // Store current & reference (final) frame images for overlay
+        let frameImageCurrent = null;
+        let frameImageFinal = null;
         
         // VISUAL FEEDBACK: Click animation state
         let clickAnim = { x: -1, y: -1, radius: 0, confidence: 0, alpha: 0 };
         
-        canvas.addEventListener('mousedown', e => {
-            const rect = canvas.getBoundingClientRect();
+        canvasCurrent.addEventListener('mousedown', e => {
+            const rect = canvasCurrent.getBoundingClientRect();
             const canvasX = e.clientX - rect.left;
             const canvasY = e.clientY - rect.top;
-            const scaleX = videoWidth / canvas.width;
-            const scaleY = videoHeight / canvas.height;
+            const scaleX = videoWidth / canvasCurrent.width;
+            const scaleY = videoHeight / canvasCurrent.height;
             const x = Math.floor(canvasX * scaleX);
             const y = Math.floor(canvasY * scaleY);
             
@@ -74,13 +87,18 @@
             gotoFrame(currentFrame);  // Refresh frame with new label
         });
         
-        canvas.addEventListener('contextmenu', e => e.preventDefault());
+        canvasCurrent.addEventListener('contextmenu', e => e.preventDefault());
         
         // FIXED ANIMATION LOOP: Frame first → overlay second
         function animate() {
-            // 1. DRAW FRAME IMAGE (if available)
-            if (frameImage) {
-                ctx.drawImage(frameImage, 0, 0, canvas.width, canvas.height);
+            // 1. DRAW CURRENT FRAME IMAGE (if available)
+            if (frameImageCurrent) {
+                ctxCurrent.drawImage(frameImageCurrent, 0, 0, canvasCurrent.width, canvasCurrent.height);
+            }
+
+            // 1b. DRAW FINAL FRAME OVERVIEW (if available)
+            if (frameImageFinal) {
+                ctxFinal.drawImage(frameImageFinal, 0, 0, canvasFinal.width, canvasFinal.height);
             }
             
             // 2. DRAW ANIMATION OVERLAY (only if active)
@@ -100,9 +118,9 @@
                     ctx.shadowBlur = 10;
                 }
                 
-                ctx.beginPath();
-                ctx.arc(clickAnim.x, clickAnim.y, clickAnim.radius, 0, Math.PI * 2);
-                ctx.stroke();
+                ctxCurrent.beginPath();
+                ctxCurrent.arc(clickAnim.x, clickAnim.y, clickAnim.radius, 0, Math.PI * 2);
+                ctxCurrent.stroke();
                 
                 ctx.restore();
                 
@@ -169,19 +187,22 @@
                 });
         }
 
-        // FIXED: Store frame as Image object for overlay rendering
+        // FIXED: Store frames as Image objects for overlay rendering
         ws.onmessage = e => {
             const data = JSON.parse(e.data);
             if (data.type === 'frame') {
                 videoWidth = data.width;
                 videoHeight = data.height;
                 
-                // Store frame as persistent Image object
-                frameImage = new Image();
-                frameImage.onload = () => {
-                    // Frame is ready for animation loop
-                };
-                frameImage.src = data.image;
+                // Store current frame as persistent Image object
+                frameImageCurrent = new Image();
+                frameImageCurrent.src = data.image;
+
+                // Store reference (final) frame if provided
+                if (data.reference_image) {
+                    frameImageFinal = new Image();
+                    frameImageFinal.src = data.reference_image;
+                }
                 
                 currentFrame = data.frame;
                 document.getElementById('frameInfo').textContent = `Frame: ${data.frame} / ${nframes}`;

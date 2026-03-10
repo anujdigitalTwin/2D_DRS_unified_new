@@ -259,24 +259,45 @@ async def websocket(websocket: WebSocket):
                 frame_idx = max(0, min(annotation_session.nframes - 1, data["frame"]))
                 annotation_session.frameno = frame_idx
                 
-                # Get frame (BGR format)
+                # Get current frame (BGR format)
                 frame = annotation_session.frames[frame_idx].copy()
                 x, y = annotation_session.info[frame_idx]["x"], annotation_session.info[frame_idx]["y"]
-                
-                # Pass BGR frame to showimage (no RGB conversion needed)
+
+                # Pass BGR frame to show_image (no RGB conversion needed)
                 frame = show_image(frame, frame_idx, x, y, annotation_session.info[frame_idx]["confidence"])
-                
-                # FAST JPEG encoding - BGR → JPEG directly
+
+                # FAST JPEG encoding - BGR → JPEG directly for current frame
                 _, img_encoded = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
                 img_b64 = base64.b64encode(img_encoded.tobytes()).decode()
-                
+
+                # Build reference view on the last frame with all annotated points so far
+                ref_frame_idx = max(0, annotation_session.nframes - 1)
+                ref_frame = annotation_session.frames[ref_frame_idx].copy()
+                for i, label in annotation_session.info.items():
+                    lx, ly = label["x"], label["y"]
+                    if lx == -1 or ly == -1:
+                        continue
+                    conf = label.get("confidence", 0.0)
+                    # Draw each annotated point on the final frame
+                    if conf == 0.5:
+                        color = (0, 255, 255)  # yellow for unsure
+                    else:
+                        color = (0, 0, 255)    # red otherwise
+                    cv2.circle(ref_frame, (int(lx), int(ly)), 5, color, -1)
+
+                # Encode reference frame
+                _, ref_encoded = cv2.imencode('.jpg', ref_frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                ref_b64 = base64.b64encode(ref_encoded.tobytes()).decode()
+
                 await websocket.send_json({
                     "type": "frame",
                     "frame": frame_idx,
                     "image": f"data:image/jpeg;base64,{img_b64}",
                     "width": annotation_session.frame_width,
                     "height": annotation_session.frame_height,
-                    "label": annotation_session.info[frame_idx]
+                    "label": annotation_session.info[frame_idx],
+                    "reference_frame": ref_frame_idx,
+                    "reference_image": f"data:image/jpeg;base64,{ref_b64}",
                 })
             
             elif cmd == "label":
