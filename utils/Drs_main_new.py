@@ -505,11 +505,14 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     add_overlay("Decision", overlay_files["Decision"][umpire],frame_to_time(overlays["Decision"]["start_frame"]), scale_factor)
 
     if FULL_TOSS_FLAG is True:
-        print("🏏 Full toss detected — skipping Pitching overlay.")
-        add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame),video_duration), scale_factor)
-        add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame),video_duration), scale_factor)
-        add_overlay("FinalDecision", final_decision_img,clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES),video_duration), scale_factor)
-        add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES),video_duration), scale_factor)
+        print(":cricket_bat_and_ball: Full toss detected — skipping Pitching overlay.")
+        if impact == 0:
+            add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+            add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+        elif impact == 1:
+            add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+        add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+        add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
 
     else:
         add_overlay("Pitching", overlay_files["Pitching"][pitching],frame_to_time(pitching_frame), scale_factor)
