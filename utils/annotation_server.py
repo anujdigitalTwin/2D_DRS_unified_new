@@ -387,6 +387,19 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
             gotoFrame(parseInt(e.target.value));
         });
         
+        // Keyboard shortcuts: A = previous frame, D = next frame
+        window.addEventListener('keydown', (e) => {
+            const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            if (e.key === 'a' || e.key === 'A') {
+                e.preventDefault();
+                prevFrame();
+            } else if (e.key === 'd' || e.key === 'D') {
+                e.preventDefault();
+                nextFrame();
+            }
+        });
+        
         function getDataframe() {
             fetch('/dataframe')
                 .then(r => r.json())
