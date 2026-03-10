@@ -290,19 +290,36 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
             const canvasY = e.clientY - rect.top;
             const scaleX = videoWidth / canvasCurrent.width;
             const scaleY = videoHeight / canvasCurrent.height;
-            const x = Math.floor(canvasX * scaleX);
-            const y = Math.floor(canvasY * scaleY);
+            let x = Math.floor(canvasX * scaleX);
+            let y = Math.floor(canvasY * scaleY);
             
             let conf = 1.0;
-            if (e.button === 2) conf = 0.5;
-            else if (e.button === 1) conf = 0.0;
+            let isDelete = (e.button === 2);  // right-click = delete annotation
+            if (isDelete) {
+                // Clear annotation for this frame
+                x = -1;
+                y = -1;
+                conf = 0.0;
+            } else if (e.button === 1) {
+                conf = 0.0;  // middle-click if needed
+            }
             
-            clickAnim.x = canvasX;
-            clickAnim.y = canvasY;
-            clickAnim.confidence = conf;
-            clickAnim.radius = 8;
-            clickAnim.alpha = 1.0;
+            // Start click animation only for non-delete clicks
+            if (!isDelete) {
+                clickAnim.x = canvasX;
+                clickAnim.y = canvasY;
+                clickAnim.confidence = conf;
+                clickAnim.radius = 8;
+                clickAnim.alpha = 1.0;
+            } else {
+                // Immediately clear any existing animation
+                clickAnim.alpha = 0;
+            }
             
+            // Update local label map so the left pointer disappears immediately on delete
+            labels[currentFrame] = { x: x, y: y, confidence: conf };
+            updateInfoLabel(labels[currentFrame]);
+
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({
                     cmd: 'label',
