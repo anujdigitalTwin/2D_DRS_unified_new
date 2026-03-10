@@ -109,7 +109,7 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
     <title>Fast Video Annotator</title>
     <style>
         body { font-family: Arial; margin: 20px; }
-        #canvas { border: 2px solid #333; cursor: crosshair; image-rendering: pixelated; }
+        .annotator-canvas { border: 2px solid #333; cursor: crosshair; image-rendering: pixelated; }
         .controls { margin: 20px 0; }
         button { padding: 10px 20px; margin: 5px; font-size: 16px; }
         .primary-btn { background-color: #28a745; color: white; font-weight: bold; }
@@ -122,7 +122,17 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
     <h1>🚀 Ball Detection Annotator</h1>
     <div id="status">Loading video from pipeline...</div>
     
-    <canvas id="canvas" width="960" height="540"></canvas>
+    <!-- Two-canvas layout: left = current frame, right = last frame overview -->
+    <div style="display: flex; gap: 20px; align-items: flex-start; margin-top: 10px;">
+        <div>
+            <h3>Current Frame (annotating)</h3>
+            <canvas id="canvasCurrent" class="annotator-canvas" width="960" height="540"></canvas>
+        </div>
+        <div>
+            <h3>Final Frame (all points overview)</h3>
+            <canvas id="canvasFinal" class="annotator-canvas" width="960" height="540"></canvas>
+        </div>
+    </div>
     
     <div class="controls">
         <input type="range" id="timeline" min="0" max="0" value="0" style="display:none;">
@@ -142,11 +152,14 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
     <pre id="dataframe" style="display:none; background:#f5f5f5; padding:10px; max-height:400px; overflow:auto;"></pre>
     <script>
         let ws = null;
-        const canvas = document.getElementById('canvas');
-        const ctx = canvas.getContext('2d');
+        const canvasCurrent = document.getElementById('canvasCurrent');
+        const ctxCurrent = canvasCurrent.getContext('2d');
+        const canvasFinal = document.getElementById('canvasFinal');
+        const ctxFinal = canvasFinal.getContext('2d');
         let currentFrame = 0, nframes = 0;
         let videoWidth = 0, videoHeight = 0;
-        let frameImage = null;
+        let frameImage = null;          // current frame full-res
+        let frameImageFinal = null;     // last frame with all annotations
         let fullResFrame = -1;
         let thumbnailImages = {};
         let labels = {};
@@ -231,11 +244,19 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
             if (data.type === 'frame') {
                 videoWidth = data.width;
                 videoHeight = data.height;
+                // current frame image
                 frameImage = new Image();
                 frameImage.src = data.image;
                 fullResFrame = data.frame;
                 currentFrame = data.frame;
                 labels[data.frame] = data.label;
+
+                // reference (final) frame image with all annotations so far
+                if (data.reference_image) {
+                    frameImageFinal = new Image();
+                    frameImageFinal.src = data.reference_image;
+                }
+
                 document.getElementById('frameInfo').textContent = `Frame: ${data.frame} / ${nframes}`;
                 document.getElementById('timeline').value = data.frame;
                 updateInfoLabel(data.label);
@@ -263,12 +284,12 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
             }
         }
         
-        canvas.addEventListener('mousedown', e => {
-            const rect = canvas.getBoundingClientRect();
+        canvasCurrent.addEventListener('mousedown', e => {
+            const rect = canvasCurrent.getBoundingClientRect();
             const canvasX = e.clientX - rect.left;
             const canvasY = e.clientY - rect.top;
-            const scaleX = videoWidth / canvas.width;
-            const scaleY = videoHeight / canvas.height;
+            const scaleX = videoWidth / canvasCurrent.width;
+            const scaleY = videoHeight / canvasCurrent.height;
             const x = Math.floor(canvasX * scaleX);
             const y = Math.floor(canvasY * scaleY);
             
@@ -291,70 +312,76 @@ VIDEO_TEMPLATE = """<!DOCTYPE html>
                     confidence: conf
                 }));
             }
-            gotoFrame(currentFrame);
+            // Do NOT refresh frames here; right-side final frame will update on Next/Prev via gotoFrame.
         });
         
-        canvas.addEventListener('contextmenu', e => e.preventDefault());
+        canvasCurrent.addEventListener('contextmenu', e => e.preventDefault());
         
         function animate() {
+            // Draw current frame on left canvas
             if (fullResFrame === currentFrame && frameImage && frameImage.complete) {
-                ctx.drawImage(frameImage, 0, 0, canvas.width, canvas.height);
+                ctxCurrent.drawImage(frameImage, 0, 0, canvasCurrent.width, canvasCurrent.height);
             } else if (thumbnailImages[currentFrame] && thumbnailImages[currentFrame].complete) {
-                ctx.drawImage(thumbnailImages[currentFrame], 0, 0, canvas.width, canvas.height);
+                ctxCurrent.drawImage(thumbnailImages[currentFrame], 0, 0, canvasCurrent.width, canvasCurrent.height);
+            }
+
+            // Draw final-frame overview on right canvas
+            if (frameImageFinal && frameImageFinal.complete) {
+                ctxFinal.drawImage(frameImageFinal, 0, 0, canvasFinal.width, canvasFinal.height);
             }
             
             // Persistent pointer: show where the user clicked (annotation) for this frame
             const label = labels[currentFrame];
             if (label && label.x !== -1 && label.y !== -1 && videoWidth > 0 && videoHeight > 0) {
-                const scaleX = canvas.width / videoWidth;
-                const scaleY = canvas.height / videoHeight;
+                const scaleX = canvasCurrent.width / videoWidth;
+                const scaleY = canvasCurrent.height / videoHeight;
                 const px = label.x * scaleX;
                 const py = label.y * scaleY;
-                ctx.save();
+                ctxCurrent.save();
                 if (label.confidence === 1.0) {
-                    ctx.strokeStyle = '#ff4444';
-                    ctx.fillStyle = 'rgba(255, 68, 68, 0.4)';
+                    ctxCurrent.strokeStyle = '#ff4444';
+                    ctxCurrent.fillStyle = 'rgba(255, 68, 68, 0.4)';
                 } else if (label.confidence === 0.5) {
-                    ctx.strokeStyle = '#ffaa00';
-                    ctx.fillStyle = 'rgba(255, 170, 0, 0.4)';
+                    ctxCurrent.strokeStyle = '#ffaa00';
+                    ctxCurrent.fillStyle = 'rgba(255, 170, 0, 0.4)';
                 } else {
-                    ctx.strokeStyle = '#888888';
-                    ctx.fillStyle = 'rgba(136, 136, 136, 0.4)';
+                    ctxCurrent.strokeStyle = '#888888';
+                    ctxCurrent.fillStyle = 'rgba(136, 136, 136, 0.4)';
                 }
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.arc(px, py, 8, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(px - 12, py);
-                ctx.lineTo(px + 12, py);
-                ctx.moveTo(px, py - 12);
-                ctx.lineTo(px, py + 12);
-                ctx.stroke();
-                ctx.restore();
+                ctxCurrent.lineWidth = 2;
+                ctxCurrent.beginPath();
+                ctxCurrent.arc(px, py, 8, 0, Math.PI * 2);
+                ctxCurrent.fill();
+                ctxCurrent.stroke();
+                ctxCurrent.beginPath();
+                ctxCurrent.moveTo(px - 12, py);
+                ctxCurrent.lineTo(px + 12, py);
+                ctxCurrent.moveTo(px, py - 12);
+                ctxCurrent.lineTo(px, py + 12);
+                ctxCurrent.stroke();
+                ctxCurrent.restore();
             }
             
             if (clickAnim.alpha > 0) {
-                ctx.save();
-                ctx.globalAlpha = clickAnim.alpha;
+                ctxCurrent.save();
+                ctxCurrent.globalAlpha = clickAnim.alpha;
                 
                 if (clickAnim.confidence === 1.0) {
-                    ctx.strokeStyle = '#ff4444';
-                    ctx.lineWidth = 4;
-                    ctx.shadowColor = '#ff4444';
-                    ctx.shadowBlur = 15;
+                    ctxCurrent.strokeStyle = '#ff4444';
+                    ctxCurrent.lineWidth = 4;
+                    ctxCurrent.shadowColor = '#ff4444';
+                    ctxCurrent.shadowBlur = 15;
                 } else if (clickAnim.confidence === 0.5) {
-                    ctx.strokeStyle = '#ffaa00';
-                    ctx.lineWidth = 3;
-                    ctx.shadowColor = '#ffaa00';
-                    ctx.shadowBlur = 10;
+                    ctxCurrent.strokeStyle = '#ffaa00';
+                    ctxCurrent.lineWidth = 3;
+                    ctxCurrent.shadowColor = '#ffaa00';
+                    ctxCurrent.shadowBlur = 10;
                 }
                 
-                ctx.beginPath();
-                ctx.arc(clickAnim.x, clickAnim.y, clickAnim.radius, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.restore();
+                ctxCurrent.beginPath();
+                ctxCurrent.arc(clickAnim.x, clickAnim.y, clickAnim.radius, 0, Math.PI * 2);
+                ctxCurrent.stroke();
+                ctxCurrent.restore();
                 
                 clickAnim.radius += 1.5;
                 clickAnim.alpha -= 0.05;
