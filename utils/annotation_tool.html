@@ -76,6 +76,8 @@
             clickAnim.radius = 8;
             clickAnim.alpha = 1.0;
             
+            // Only send label here; do NOT refresh frames.
+            // The right-side final frame will be updated when user clicks Next.
             ws.send(JSON.stringify({
                 cmd: 'label',
                 frame: currentFrame,
@@ -83,8 +85,6 @@
                 y: y,
                 confidence: conf
             }));
-            
-            gotoFrame(currentFrame);  // Refresh frame with new label
         });
         
         canvasCurrent.addEventListener('contextmenu', e => e.preventDefault());
@@ -101,28 +101,28 @@
                 ctxFinal.drawImage(frameImageFinal, 0, 0, canvasFinal.width, canvasFinal.height);
             }
             
-            // 2. DRAW ANIMATION OVERLAY (only if active)
+            // 2. DRAW ANIMATION OVERLAY (only if active) on current canvas
             if (clickAnim.alpha > 0) {
-                ctx.save();
-                ctx.globalAlpha = clickAnim.alpha;
+                ctxCurrent.save();
+                ctxCurrent.globalAlpha = clickAnim.alpha;
                 
                 if (clickAnim.confidence === 1.0) {
-                    ctx.strokeStyle = '#ff4444';  // Red confident
-                    ctx.lineWidth = 4;
-                    ctx.shadowColor = '#ff4444';
-                    ctx.shadowBlur = 15;
+                    ctxCurrent.strokeStyle = '#ff4444';  // Red confident
+                    ctxCurrent.lineWidth = 4;
+                    ctxCurrent.shadowColor = '#ff4444';
+                    ctxCurrent.shadowBlur = 15;
                 } else if (clickAnim.confidence === 0.5) {
-                    ctx.strokeStyle = '#ffaa00';  // Yellow uncertain
-                    ctx.lineWidth = 3;
-                    ctx.shadowColor = '#ffaa00';
-                    ctx.shadowBlur = 10;
+                    ctxCurrent.strokeStyle = '#ffaa00';  // Yellow uncertain
+                    ctxCurrent.lineWidth = 3;
+                    ctxCurrent.shadowColor = '#ffaa00';
+                    ctxCurrent.shadowBlur = 10;
                 }
                 
                 ctxCurrent.beginPath();
                 ctxCurrent.arc(clickAnim.x, clickAnim.y, clickAnim.radius, 0, Math.PI * 2);
                 ctxCurrent.stroke();
                 
-                ctx.restore();
+                ctxCurrent.restore();
                 
                 // Animate
                 clickAnim.radius += 1.5;
