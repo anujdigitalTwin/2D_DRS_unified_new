@@ -197,13 +197,22 @@ def drs_pipeline(
         # else:
         #     lbw_model.use_tracknet_csv = False
 
-        new_video,new_stump_image,percentDetection,result = lbw_model.get_result(
+        lbw_result = lbw_model.get_result(
             input_video_path=input_video_path,
             stump_img_path=stump_img_path,
             righty=batsman_side,
             output_dir=output_dir,
             model = model_version
         )
+
+        # LBW model should always return a 4-item tuple on success.
+        # Guard against accidental string/partial returns from inner error paths.
+        if not isinstance(lbw_result, tuple) or len(lbw_result) != 4:
+            raise RuntimeError(
+                f"LBWDetectionModel.get_result returned invalid payload: {lbw_result!r}"
+            )
+
+        new_video, new_stump_image, percentDetection, result = lbw_result
         input_video_path=new_video
         stump_img_path=new_stump_image
         print(f"➡ Updated input video path: {input_video_path}")
@@ -265,7 +274,7 @@ def run_drs_pipeline(
     print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
 
     if MODEL_VERSION == 'all' or return_all:
-        model_versions = ['v4_modified']
+        model_versions = ['v2','v4_modified']
         # model_versions = ['yolo', 'v2','v3','v4']
     else:
         model_versions = [MODEL_VERSION]
@@ -273,6 +282,7 @@ def run_drs_pipeline(
     results_dict = {}
     best_video = None
     best_percentage = -float('inf')
+    review_lapse_flag = False
 
     for model_version in model_versions:
         try:
@@ -304,7 +314,11 @@ def run_drs_pipeline(
     if return_all:
         return results_dict
     else:
-        # return best_video,review_lapse_flag
+        # If all model runs failed, skip review flow and return safely.
+        if not best_video:
+            print("⚠️ No successful model output video found. Skipping reviewer stage.")
+            return None, review_lapse_flag
+
         result = send_last_frame_for_review(best_video, input_video_path)
 
         if result is None:
