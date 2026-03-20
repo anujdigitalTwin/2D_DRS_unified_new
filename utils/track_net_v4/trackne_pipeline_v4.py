@@ -214,6 +214,9 @@ def run_tracknet(video_path, model_path, output_dir, queue_length=5):
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps <= 0:
         fps = 25.0  # fallback
+    if fps > 60.0:
+        print(f"High source FPS detected ({fps:.3f}); using 60.0 FPS for output writer.")
+        fps = 60.0
 
     # Video writer (same size as original video)
     if video_path.lower().endswith(".avi"):

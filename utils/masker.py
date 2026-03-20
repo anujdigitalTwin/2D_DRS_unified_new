@@ -105,7 +105,7 @@ def extract_masked_region_video_and_image(self):
     if not cap.isOpened():
         raise IOError(f"Cannot open video: {self.input_video_path}")
 
-    fps = cap.get(cv2.CAP_PROP_FPS)
+    fps = int(cap.get(cv2.CAP_PROP_FPS))
 
     roi_video_path = os.path.join(
         self.output_dir,

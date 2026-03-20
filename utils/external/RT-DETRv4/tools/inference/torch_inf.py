@@ -198,6 +198,7 @@ RT-DETRv4 Video & Image Inference (Fixed + Extended)
 import os
 import sys
 import json
+from pathlib import Path
 import cv2
 import torch
 import torch.nn as nn
@@ -207,6 +208,16 @@ from PIL import Image, ImageDraw
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
 from engine.core import YAMLConfig
+
+
+DEFAULT_IMAGE_OUTPUT = "torch_results.jpg"
+DEFAULT_VIDEO_OUTPUT = "torch_results.mp4"
+DEFAULT_JSON_OUTPUT = "torch_results.json"
+
+
+def ensure_parent_dir(file_path):
+    parent = Path(file_path).expanduser().resolve().parent
+    parent.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------- DRAW UTIL ----------------------
@@ -225,7 +236,7 @@ def draw_boxes(image, labels, boxes, scores, thr=0.4):
 
 
 # ---------------------- IMAGE ----------------------
-def process_image(model, device, image_path):
+def process_image(model, device, image_path, output_image_path=DEFAULT_IMAGE_OUTPUT):
     image = Image.open(image_path).convert("RGB")
     w, h = image.size
     orig_size = torch.tensor([[w, h]], device=device)
@@ -247,24 +258,43 @@ def process_image(model, device, image_path):
 
     draw_boxes(image, lbls, bxs, scrs)
 
-    image.save("torch_results.jpg")
-    print("Image saved as torch_results.jpg")
+    ensure_parent_dir(output_image_path)
+    image.save(output_image_path)
+    print(f"Image saved as {output_image_path}")
 
 
 # ---------------------- VIDEO ----------------------
-def process_video(model, device, video_path, save_json=False):
+def process_video(
+    model,
+    device,
+    video_path,
+    save_json=False,
+    output_video_path=DEFAULT_VIDEO_OUTPUT,
+    output_json_path=DEFAULT_JSON_OUTPUT,
+):
     cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise RuntimeError(f"Unable to open video: {video_path}")
 
     fps = cap.get(cv2.CAP_PROP_FPS)
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    if fps <= 0:
+        fps = 25.0
+    if fps > 60.0:
+        print(f"High source FPS detected ({fps:.3f}); using 60.0 FPS for output writer.")
+        fps = 60.0
 
+    ensure_parent_dir(output_video_path)
     out = cv2.VideoWriter(
-        "torch_results.mp4",
+        output_video_path,
         cv2.VideoWriter_fourcc(*"mp4v"),
         fps,
         (W, H)
     )
+    if not out.isOpened():
+        cap.release()
+        raise RuntimeError(f"Unable to create output video: {output_video_path}")
 
     transform = T.Compose([
         T.Resize((640, 640)),
@@ -353,12 +383,13 @@ def process_video(model, device, video_path, save_json=False):
     print(f"Avg dets/frame: {total_dets / max(total_frames,1):.2f}")
     print("============================================\n")
 
-    print("Video saved as torch_results.mp4")
+    print(f"Video saved as {output_video_path}")
 
     if save_json:
-        with open("torch_results.json", "w") as f:
+        ensure_parent_dir(output_json_path)
+        with open(output_json_path, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2)
-        print("JSON saved as torch_results.json")
+        print(f"JSON saved as {output_json_path}")
 
 
 # ---------------------- MAIN ----------------------
@@ -387,9 +418,16 @@ def main(args):
 
     ext = os.path.splitext(args.input)[-1].lower()
     if ext in [".jpg", ".png", ".jpeg", ".bmp"]:
-        process_image(model, device, args.input)
+        process_image(model, device, args.input, args.output_image)
     else:
-        process_video(model, device, args.input, args.save_json)
+        process_video(
+            model,
+            device,
+            args.input,
+            args.save_json,
+            args.output_video,
+            args.output_json,
+        )
 
 
 # ---------------------- CLI ----------------------
@@ -402,6 +440,9 @@ if __name__ == "__main__":
     parser.add_argument("-i", "--input", required=True)
     parser.add_argument("-d", "--device", default="cpu")
     parser.add_argument("--save-json", action="store_true")
+    parser.add_argument("--output-image", default=DEFAULT_IMAGE_OUTPUT)
+    parser.add_argument("--output-video", default=DEFAULT_VIDEO_OUTPUT)
+    parser.add_argument("--output-json", default=DEFAULT_JSON_OUTPUT)
     args = parser.parse_args()
 
     main(args)

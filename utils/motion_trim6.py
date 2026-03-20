@@ -510,39 +510,44 @@ def validate_and_trim(
     * analysis_video  : video scanned for delivery (could be same as clean_video)
     * clean_video     : video from which the clip is cut
     * output_dir      : where to write trimmed mp4
-    * stump_bboxes    : optional list of pre‑computed stump rectangles
+    * stump_bboxes    : optional list of pre-computed stump rectangles
       to bypass detection (ignored persons overlapping any of these).
     Returns path to clipped file or None.
     """
-    print("\n🎯 MOTION TRIM — delivery search")
-    os.makedirs(output_dir, exist_ok=True)
-    rel = find_delivery_frame(analysis_video,
-                                annotate_output=annotate_output,
-                                stump_bboxes=stump_bboxes)
-    if rel is None:
-        # fallback: choose a random segment of approx 2s around middle
-        cap = cv2.VideoCapture(clean_video)
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        cap.release()
-        clip_len = int(2 * fps)
-        center = total // 2
-        rel = max(0, center - skip_frames)  # just pick middle
-        print("⚠️ no delivery; falling back to centre segment")
-    out_path = os.path.join(output_dir, "final_input_delivery.mp4")
-    saved = extract_delivery_clip(
-        clean_video,
-        out_path,
-        release_rel_idx=rel,
-        skip_frames=skip_frames,
-        pre_frames=pre_frames,
-        post_frames=post_frames,
-    )
-    if saved:
-        print(f"✅ SAVED: {saved}")
-    else:
-        print("❌ Clip not saved")
-    return saved
+    try:
+        print("\n🎯 MOTION TRIM — delivery search")
+        os.makedirs(output_dir, exist_ok=True)
+        rel = find_delivery_frame(
+            analysis_video,
+            annotate_output=annotate_output,
+            stump_bboxes=stump_bboxes,
+        )
+        if rel is None:
+            # fallback: choose a random segment of approx 2s around middle
+            cap = cv2.VideoCapture(clean_video)
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+            total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            cap.release()
+            clip_len = int(2 * fps)
+            center = total // 2
+            rel = max(0, center - skip_frames)  # just pick middle
+            print("⚠️ no delivery; falling back to centre segment")
+        out_path = os.path.join(output_dir, "final_input_delivery.mp4")
+        saved = extract_delivery_clip(
+            clean_video,
+            out_path,
+            release_rel_idx=rel,
+            skip_frames=skip_frames,
+            pre_frames=pre_frames,
+            post_frames=post_frames,
+        )
+        if saved:
+            print(f"✅ SAVED: {saved}")
+        else:
+            print("❌ Clip not saved")
+        return saved
+    finally:
+        _close_landmarker()
 
 
 # ---------------------------------------------------------------------------

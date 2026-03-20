@@ -14,6 +14,7 @@ from ultralytics import YOLO
 import shutil
 import math
 import pandas as pd
+pd.set_option('display.max_rows', None)
 from scipy.signal import savgol_filter, find_peaks
 from sklearn.preprocessing import robust_scale
 from scipy.interpolate import CubicSpline  # FIXED: Added for section-wise spline smoothing
@@ -866,15 +867,18 @@ def detect_pitch_and_impact(
     speed_thresh = speed_med + 5 * speed_mad
     
     orig_n = len(df)
-    df = df[df['speed'] < speed_thresh].drop(['dx','dy','speed'], axis=1).reset_index(drop=True)
-    print(f"Removed {orig_n - len(df)} speed outliers")
-    
+    #df = df[df['speed'] < speed_thresh].drop(['dx','dy','speed'], axis=1).reset_index(drop=True)
+    #print(f"Removed {orig_n - len(df)} speed outliers")
+    print(df)
     # Continue with frames, cx, cy...
     frames = df["frame"].to_numpy()
     cx = df["cx"].to_numpy()
     cy = df["cy"].to_numpy()
     n = len(cx)
-    
+    max_y_raw = np.argmax(cy)  # Raw apex FIRST
+    print(max_y_raw, cy)
+    print(f"Raw apex: frame {frames[max_y_raw]}, cy={cy[max_y_raw]}")
+
     # ------------------------------
     # 2. Smooth positions (single pass)
     # ------------------------------
@@ -894,8 +898,9 @@ def detect_pitch_and_impact(
     cy_s = savgol_filter(cy, w, polyorder=2)
 
     
-    max_y_raw = np.argmax(cy)  # Raw apex FIRST
-    print(f"Raw apex: frame {frames[max_y_raw]}, cy={cy[max_y_raw]}")
+    # max_y_raw = np.argmax(cy)  # Raw apex FIRST
+    # print(max_y_raw, cy)
+    # print(f"Raw apex: frame {frames[max_y_raw]}, cy={cy[max_y_raw]}")
     
     def win(length):
         if length <= 7: w = 3

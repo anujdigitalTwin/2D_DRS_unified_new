@@ -1,0 +1,85 @@
+{
+  "total_videos": 14,
+  "processed": 7,
+  "successful": 7,
+  "failed": 7,
+  "videos": [
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_101721_fbf63f98-24d5-4d3b-9974-a33e98c9ce78.mp4",
+      "output": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/20260306113009_v4_modified/final_final_input_delivery.mp4",
+      "status": "success"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_103809_6fbc40c3-404d-48b6-a90b-c61cfa547a36.mp4",
+      "output": null,
+      "status": "error",
+      "error": "cannot access local variable 'review_lapse_flag' where it is not associated with a value"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_104002_a9fd93f7-a7f4-4f30-8c96-735dd4afc5c9.mp4",
+      "output": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/20260306113457_v4_modified/final_final_input_delivery.mp4",
+      "status": "success"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_133114_1f87a8d0-ed6d-401e-abf2-070cd8d87e96.mp4",
+      "output": null,
+      "status": "error",
+      "error": "cannot access local variable 'review_lapse_flag' where it is not associated with a value"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_134858_d84028a9-766d-40c1-97bd-f1bb11111c02.mp4",
+      "output": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/20260306113959_v4_modified/final_final_input_delivery.mp4",
+      "status": "success"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_135245_6611a02d-9550-4013-b3eb-799a87efffe0.mp4",
+      "output": null,
+      "status": "error",
+      "error": "cannot access local variable 'review_lapse_flag' where it is not associated with a value"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_140049_94b40c02-e64f-497e-af83-670a5d7fde40.mp4",
+      "output": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/20260306114507_v4_modified/final_final_input_delivery.mp4",
+      "status": "success"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_142111_619153b5-0a6c-4732-aaa8-c07367fb201f.mp4",
+      "output": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/20260306114741_v4_modified/final_final_input_delivery.mp4",
+      "status": "success"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_144612_2cf4b438-b6fb-4095-9291-51c149b0c956.mp4",
+      "output": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/20260306114945_v4_modified/final_final_input_delivery.mp4",
+      "status": "success"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_145218_34ad2c9e-a7f0-4157-890e-818dbb2dce5f.mp4",
+      "output": null,
+      "status": "error",
+      "error": "cannot access local variable 'review_lapse_flag' where it is not associated with a value"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_151052_3e5b7a8f-b374-4016-a4a1-5457efa8ff04.mp4",
+      "output": null,
+      "status": "error",
+      "error": "cannot access local variable 'review_lapse_flag' where it is not associated with a value"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_181047_c8b72d50-f686-415e-adce-3747f253f501.mp4",
+      "output": null,
+      "status": "error",
+      "error": "cannot access local variable 'review_lapse_flag' where it is not associated with a value"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_181241_c6acca38-0972-4df7-a344-178bc6ef21bb.mp4",
+      "output": null,
+      "status": "error",
+      "error": "cannot access local variable 'review_lapse_flag' where it is not associated with a value"
+    },
+    {
+      "input": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/test_outputs/20260301_bc6ad9fb-9103-4350-b123-d6f9e7c50b5a/replays/replay_20260301_183910_e3d50c20-8fe4-4ae5-9355-ce1188014b6d.mp4",
+      "output": "/mnt/e2e-server-data/home/ubuntu/2D_DRS_unified_git/output/20260306115910_v4_modified/final_final_input_delivery.mp4",
+      "status": "success"
+    }
+  ]
+}

@@ -35,8 +35,8 @@ IMAGES_DIR = os.path.join(ROOT_DIR, "images")
 ASSETS_DIR = IMAGES_DIR
 SPONSOR_LOGO = os.path.join(ASSETS_DIR, "sponsor.png")
 
-LINE_COLOR_1 = (85, 45, 0)
-LINE_COLOR_0 = (85, 45, 255)
+LINE_COLOR_1 = (185, 45, 0) # blue line 
+LINE_COLOR_0 = (0, 0, 185) # red line
 BALL_COLOR = (0, 0, 0)
 # LINE_THICKNESS = 16
 
@@ -45,7 +45,7 @@ ALPHA = 0.75
 FREEZE_DURATION = 1
 
 HOLD_DURATION = 50  # frames to hold last frame
-LINE_ALPHA = 0.5  # line overlay transparency
+LINE_ALPHA = 1  # line overlay transparency
 
 # -----------------------------
 # PART 1: TRAJECTORY GENERATION (to temp file)
@@ -188,7 +188,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
             V_unit = V / length
             dists = np.dot(positions - near_mid, V_unit)
             normalized = np.clip(dists / length, 0, 1)
-            varying_opacity = np.clip(1.0 - (normalized / 0.25), 0, 1)
+            varying_opacity = np.clip(1.0 - (normalized / 0.5), 0, 1)
             blend_factors = 0.75 * varying_opacity
         else:
             blend_factors = np.full(len(y_idx), 0.75)
@@ -274,7 +274,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
                 t
             )
 
-            thickness = max(2, int(BASE_LINE_THICKNESS * (0.6 + 0.9 * t)))
+            thickness = max(2, int(BASE_LINE_THICKNESS*1.5))# * (0.6 + 0.9 * t)))
 
             cv2.line(overlay, (x1, y1), (x2, y2), color, thickness, cv2.LINE_AA)
 
@@ -405,6 +405,8 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
 
     DECISION_OFFSET_FRAMES = 2
     REVIEW_OFFSET_FRAMES = 2
+    Hitting_OFFSET_frame = 2
+
     final_decision_bool = decision(pitching, impact, hitting)
     final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
     review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire)
@@ -505,11 +507,14 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     add_overlay("Decision", overlay_files["Decision"][umpire],frame_to_time(overlays["Decision"]["start_frame"]), scale_factor)
 
     if FULL_TOSS_FLAG is True:
-        print("🏏 Full toss detected — skipping Pitching overlay.")
-        add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame),video_duration), scale_factor)
-        add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame),video_duration), scale_factor)
-        add_overlay("FinalDecision", final_decision_img,clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES),video_duration), scale_factor)
-        add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES),video_duration), scale_factor)
+        print(":cricket_bat_and_ball: Full toss detected — skipping Pitching overlay.")
+        if impact == 0:
+            add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+            add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+        elif impact == 1:
+            add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+        add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+        add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
 
     else:
         add_overlay("Pitching", overlay_files["Pitching"][pitching],frame_to_time(pitching_frame), scale_factor)
@@ -547,3 +552,4 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
 
     print(f"✅ Final DRS video created → {output_path}")
     return output_path, review_lapse_flag
+
