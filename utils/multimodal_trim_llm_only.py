@@ -98,6 +98,17 @@ def _load_vlm(
         model_kwargs["torch_dtype"] = torch.float16
         model_kwargs["device_map"] = "auto"
         model_kwargs["low_cpu_mem_usage"] = True
+        # Constrain CPU/GPU allocator and allow disk offload to avoid host OOM kills.
+        max_cpu_gib = os.getenv("DRS_VLM_MAX_CPU_GIB", "6")
+        max_cuda_gib = os.getenv("DRS_VLM_MAX_CUDA_GIB", "18")
+        model_kwargs["max_memory"] = {"cpu": f"{max_cpu_gib}GiB", 0: f"{max_cuda_gib}GiB"}
+        offload_dir = os.getenv(
+            "DRS_VLM_OFFLOAD_DIR",
+            os.path.join(os.getenv("HF_HOME", "/tmp"), "offload"),
+        )
+        os.makedirs(offload_dir, exist_ok=True)
+        model_kwargs["offload_folder"] = offload_dir
+        model_kwargs["offload_state_dict"] = True
         if quantization == "4bit":
             _bnb_ok = False
             try:

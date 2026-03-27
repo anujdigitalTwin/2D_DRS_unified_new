@@ -29,3 +29,4 @@ utils/LBWDetection_backup.py
 .env
 .ipynb_checkpoints/
 nohup.out
+old/*

@@ -1,6 +1,9 @@
 import os
 import json
 from flask import Flask, render_template_string, request, url_for, send_from_directory, jsonify
+import cv2
+import numpy as np
+from pathlib import Path
 
 # ---- Setup ----
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -296,6 +299,115 @@ def get_cases(run_path):
     case_numbers = sorted([f.replace("case_", "") for f in case_folders], key=lambda x: int(x))
     return case_numbers
 
+
+
+
+
+def capture_last_frames():
+    """
+    Captures the last frame from all output videos in the LATEST testrun only,
+    adds video filename text overlay, and saves into a single composite PNG image.
+    """
+    runs = [d for d in Path(OUTPUTS_DIR).iterdir() if d.is_dir() and d.name.startswith('test_run')]
+    if not runs:
+        print("No testrun folders found.")
+        return
+    
+    latest_run = max(runs, key=lambda x: x.name)
+    print(f"Using latest run: {latest_run.name}")
+    
+    output_videos = []
+    cases = [d for d in latest_run.iterdir() if d.is_dir() and d.name.startswith('case')]
+    
+    for case in cases:
+        case_path = latest_run / case.name
+        videos = list(case_path.glob('output*.mp4'))
+        output_videos.extend(videos)
+    
+    if not output_videos:
+        print(f"No output videos found in {latest_run.name}")
+        return
+    
+    print(f"Found {len(output_videos)} output videos in latest run.")
+    
+    frames = []
+    sizes = []
+    
+    for video_path in output_videos:
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            print(f"Could not open {video_path}")
+            continue
+        
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if total_frames == 0:
+            cap.release()
+            continue
+        
+        cap.set(cv2.CAP_PROP_POS_FRAMES, total_frames - 1)
+        ret, frame_bgr = cap.read()  # Frame from cv2 is BGR
+        cap.release()
+        
+        if ret:
+            # Add filename overlay (keep BGR)
+            height, width = frame_bgr.shape[:2]
+            
+            # Background rectangle for text
+            overlay = frame_bgr.copy()
+            cv2.rectangle(overlay, (10, 10), (width-10, 50), (0, 0, 0), -1)
+            cv2.addWeighted(overlay, 0.7, frame_bgr, 0.3, 0, frame_bgr)
+            
+            # White text with bold font
+            text = video_path.name
+            font = cv2.FONT_HERSHEY_DUPLEX
+            font_scale = 0.7
+            thickness = 2
+            text_size = cv2.getTextSize(text, font, font_scale, thickness)[0]
+            cv2.putText(frame_bgr, text, (15, 42), font, font_scale, (255, 255, 255), thickness)
+            
+            frames.append(frame_bgr)  # Keep BGR for consistency
+            sizes.append(frame_bgr.shape[:2])
+        else:
+            print(f"Could not read last frame from {video_path}")
+    
+    if not frames:
+        print("No frames could be captured.")
+        return
+    
+    # Determine grid size
+    n = len(frames)
+    cols = int(np.ceil(np.sqrt(n)))
+    rows = int(np.ceil(n / cols))
+    
+    # Max dimensions for uniform sizing
+    max_h = max(h for h, w in sizes)
+    max_w = max(w for h, w in sizes)
+    target_size = (max_w, max_h)
+    
+    resized_frames = []
+    for frame in frames:
+        h, w = frame.shape[:2]
+        if (h, w) != target_size:
+            frame = cv2.resize(frame, target_size, interpolation=cv2.INTER_AREA)
+        resized_frames.append(frame)
+    
+    # Create composite with padding (BGR)
+    pad = 10
+    composite = np.full((rows * target_size[1] + (rows - 1) * pad, 
+                         cols * target_size[0] + (cols - 1) * pad, 3), 255, dtype=np.uint8)
+    
+    for i, frame in enumerate(resized_frames):
+        row = i // cols
+        col = i % cols
+        y = row * (target_size[1] + pad)
+        x = col * (target_size[0] + pad)
+        composite[y:y+target_size[1], x:x+target_size[0]] = frame
+    
+    # Save (BGR is correct for cv2.imwrite)
+    output_path = Path(OUTPUTS_DIR).parent / f'{latest_run.name}_last_frames.png'
+    cv2.imwrite(str(output_path), composite)
+    print(f"Composite image saved to {output_path}")
+
 # ---- Helper: compute time_taken stats ----
 def compute_time_taken_stats(run_folder=None):
     """
@@ -486,10 +598,12 @@ def serve_file(path):
 
 # ---- Main ----
 if __name__ == "__main__":
+    capture_last_frames()
     host = os.environ.get("VIEWER_HOST", "0.0.0.0")
     port = int(os.environ.get("VIEWER_PORT", 5000))
     print(f"🚀 Launching DRS Viewer at: http://{host}:{port}/")
     app.run(debug=False, host=host, port=port)
+
 
 @app.route("/status")
 def status():
@@ -515,3 +629,8 @@ def time_stats_endpoint():
     stats = compute_time_taken_stats(run_folder=run) if run else compute_time_taken_stats()
     return jsonify(stats)
 
+
+
+
+# Add this call if you want to run it automatically on script end, or call manually
+# capture_last_frames()
