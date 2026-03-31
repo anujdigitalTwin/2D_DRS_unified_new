@@ -79,7 +79,7 @@ def handle_exception_and_logging(func):
 
 from utils.annotation_server_state import annotation_state
 
-
+@handle_exception_and_logging
 def send_annotated_image_for_check(annotated_image_path: str, input_video_path: str):
     load_dotenv()
     review_timeout = int(os.getenv("REVIEW_TIMEOUT", "15"))  # Phase 1: brief timeout for approve/reject decision

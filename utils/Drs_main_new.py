@@ -6,13 +6,38 @@ import tempfile
 import pandas as pd
 import numpy as np
 from moviepy.editor import VideoFileClip, ImageClip, CompositeVideoClip, vfx
+import logging
+import traceback
 
+logging.basicConfig(
+    level=logging.INFO, # Set the minimum level to log (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(),  # Output logs to the console (stderr by default)
+        # logging.FileHandler("app.log") # Uncomment to also log to a file
+    ]
+)
+
+# Get a logger for the current module
+logger = logging.getLogger(__name__)
+
+def handle_exception_and_logging(func):
+    def wrapper(*args, **kwargs):
+        try:
+            res = func(*args, **kwargs)
+            logger.info(f"Function {func.__name__} executed successfully.")
+            return res
+        except Exception as e:
+            logger.error(f"Error in function {func.__name__}: {str(e)}")
+            traceback_str = ''.join(traceback.format_tb(e.__traceback__))
+            logger.error(f"Traceback:\n{traceback_str}")
+            raise
+    return wrapper
 # -----------------------------
 # CONFIGURATION
 # -----------------------------
 
 import os
-
 def safe_write(out, frame):
     """Ensure frame is 3-channel before writing to video."""
     if frame is None:
@@ -50,6 +75,7 @@ LINE_ALPHA = 1  # line overlay transparency
 # -----------------------------
 # PART 1: TRAJECTORY GENERATION (to temp file)
 # -----------------------------
+@handle_exception_and_logging
 def generate_trajectory_video_to_memory(video_path, stump_img_path, result, decision):#,review):
     (
         output_image_path,
@@ -308,6 +334,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
 # -----------------------------
 # PART 2: DRS LOGIC (MoviePy)
 # -----------------------------
+@handle_exception_and_logging
 def process_drs_decision(result, input_video_path, og_video_path, decision, output_dir):#,review):
     (
         output_image_path,

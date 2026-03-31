@@ -3,6 +3,33 @@ import cv2
 from dotenv import load_dotenv
 from utils.LBWDetection import LBWDetectionModel
 from utils.trim_video_from_frame import trim_video_from_frame
+import logging
+import traceback
+
+logging.basicConfig(
+    level=logging.INFO, # Set the minimum level to log (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(),  # Output logs to the console (stderr by default)
+        # logging.FileHandler("app.log") # Uncomment to also log to a file
+    ]
+)
+
+# Get a logger for the current module
+logger = logging.getLogger(__name__)
+
+def handle_exception_and_logging(func):
+    def wrapper(*args, **kwargs):
+        try:
+            res = func(*args, **kwargs)
+            logger.info(f"Function {func.__name__} executed successfully.")
+            return res
+        except Exception as e:
+            logger.error(f"Error in function {func.__name__}: {str(e)}")
+            traceback_str = ''.join(traceback.format_tb(e.__traceback__))
+            logger.error(f"Traceback:\n{traceback_str}")
+            raise
+    return wrapper
 
 load_dotenv()
 trim_check = True
@@ -30,6 +57,7 @@ sys.stderr.reconfigure(encoding="utf-8")
 #from utils.drs_review_server import wait_for_decision
 from utils.review_server_state import review_state
 
+@handle_exception_and_logging
 def wait_for_review_response(timeout):
     start_time = time.time()
 
@@ -47,6 +75,7 @@ def wait_for_review_response(timeout):
 
     return None
 
+@handle_exception_and_logging
 def send_last_frame_for_review(video_path: str, original_input_path: str):
     load_dotenv()
     timeout = int(os.getenv("REVIEW_TIMEOUT", "15"))
@@ -152,6 +181,7 @@ def send_last_frame_for_review(video_path: str, original_input_path: str):
 
     return None, None
 
+@handle_exception_and_logging
 def drs_pipeline(
     input_video_path: str,
     stump_img_path: str,
@@ -246,6 +276,7 @@ def drs_pipeline(
         print(f"🏁 FINAL VIDEO: {final_video}")
     return final_video,percentDetection, review_lapse_flag
 
+@handle_exception_and_logging
 def run_drs_pipeline(
     input_video_path: str,
     stump_img_path: str,
