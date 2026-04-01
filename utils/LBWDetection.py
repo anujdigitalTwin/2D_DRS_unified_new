@@ -3759,6 +3759,12 @@ class LBWDetectionModel:
                 def get_robust_velocity_full_toss(frames_df, lookback=5):
                     print("Using full toss velocities")
                     vx, vy = get_robust_velocity(frames_df, lookback)  # Get normal velocity
+                    def smooth_clip(v, min_mag):
+                        if abs(v) < min_mag:
+                            return v *  10  # quadratic shrink toward 0
+                        return v
+                    vx = smooth_clip(vx, 1.0)
+                    vy = smooth_clip(vy, 3.0)
                     return vx, -abs(vy)  # REVERSE Y DIRECTION (ball heading UP toward stumps)
                     
                 if not pitch_frame or self.FULL_TOSS_FLAG or pitch_frame == impact_frame:  # Full toss detected (PITCH_FRAME was None)
