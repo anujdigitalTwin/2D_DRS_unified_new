@@ -5,10 +5,12 @@ import base64
 import tempfile
 import threading
 from typing import List, Literal, Optional
+from contextlib import asynccontextmanager
 
 import cv2
 import numpy as np
 ##########################
+from fastapi import Request
 from fastapi.requests import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
@@ -33,6 +35,8 @@ from ultralytics import YOLO
 from utils.drs_review_server import router as review_server_router
 from utils.annotation_server import router as annotation_server_router
 from utils.annotation_server_state import annotation_state
+from utils.track_net_v4_modified.tracknet_collect_v4 import pre_load_model
+
 
 # Load environment variables from .env
 from dotenv import load_dotenv
@@ -46,10 +50,28 @@ IOU_THRESH  = float(os.getenv("IOU_THRESH", "0.45"))
 # Base folder for saving uploads from the dummy endpoint
 DATA_ROOT = os.getenv("DATA_ROOT", os.path.join(os.getcwd(), "data"))
 BALLTRACK_DIR = os.path.join(DATA_ROOT, "balltracking")
+DETECTION_MODEL = os.getenv("MODEL_VERSION", "yolo")  # or "tracknet_v4_modified"
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if DETECTION_MODEL == "v4_modified":
+        print("🚀 Loading TrackNet model...")
+        app.state.tracknet_model = pre_load_model()
+        print("✅ TrackNet model ready")
+
+    yield
+
+    print("🧹 Shutdown cleanup")
+    app.state.tracknet_model = None
+
+
+
 
 # Load once at startup
 model = YOLO(MODEL_PATH)
-app = FastAPI(title="Stump Detection API", version="1.0.0")
+app = FastAPI(title="Stump Detection API", version="1.0.0", lifespan=lifespan)
+
+
 
 # CORS middleware for annotation tool
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
@@ -426,6 +448,7 @@ async def balltracking(
     replay: UploadFile = File(..., description="Replay video file"),
     stump: UploadFile = File(..., description="Stump detection result image (PNG/JPG)"),
     meta: str = Form(..., description="JSON metadata with batsmen_orientation, umpire_call"),# reviewer"),
+    request: Request = None
 ):
     # Parse and validate metadata JSON
     try:
@@ -433,7 +456,7 @@ async def balltracking(
         meta_obj = BallTrackMeta(**meta_dict)
     except (json.JSONDecodeError, ValidationError) as e:
         raise HTTPException(status_code=400, detail=f"Invalid meta JSON: {str(e)}")
-
+    tracknet_model = request.app.state.tracknet_model
     # Prepare destination folder
     _ensure_dir(BALLTRACK_DIR)
     batch_dir = _ensure_dir(os.path.join(BALLTRACK_DIR, _timestamp()))
@@ -476,6 +499,7 @@ async def balltracking(
             batsman_side=batsman_side,
             umpiresCall=umpiresCall,
             # reviewer= reviewer
+            model_loaded=tracknet_model
         )
     except ModuleNotFoundError as e:
         raise HTTPException(status_code=500, detail=f"Missing dependency for DRS pipeline: {getattr(e, 'name', str(e))}")

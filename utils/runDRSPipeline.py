@@ -189,7 +189,8 @@ def drs_pipeline(
     umpiresCall: int = 0,
     # reviewer: int = None,
     output_dir: str = "./output",
-    model_version: str = "yolo"
+    model_version: str = "yolo",
+    model_loaded = None
 ):
 
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -233,7 +234,8 @@ def drs_pipeline(
             stump_img_path=stump_img_path,
             righty=batsman_side,
             output_dir=output_dir,
-            model = model_version
+            model = model_version,
+            model_loaded = model_loaded
         )
 
         # LBW model should always return a 4-item tuple on success.
@@ -283,7 +285,8 @@ def run_drs_pipeline(
     batsman_side: bool = True,
     umpiresCall: int = 0,
     # reviewer: int = None,
-    return_all: bool = False
+    return_all: bool = False,
+    model_loaded = None
 ):
     """
     Run DRS pipeline for one or all models.
@@ -326,7 +329,8 @@ def run_drs_pipeline(
                 batsman_side=batsman_side,
                 umpiresCall=umpiresCall,
                 # reviewer=reviewer,
-                model_version=model_version
+                model_version=model_version,
+                model_loaded = model_loaded
             )
             model_end = time.perf_counter()
             time_taken = model_end - model_start

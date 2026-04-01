@@ -135,22 +135,14 @@ def post_process_predictions(self, predictions, frame1, frame2, frame3, frame_co
         frame_count += 1
     
     return True
-
-def collect_data_tracknet_v4_modified(self):
+def pre_load_model():
     """
-    Main function to handle video processing, model inference, and result saving.
+    Loads the trained model with custom objects.
+    
+    Returns:
+        model: Loaded Keras model ready for inference.
     """
-    video_path = self.masked_video if self.masked_video else self.input_video_path #args.video_path
-    model_weights_path = os.path.join("AI_models", "TrackNetV4.keras") #args.model_weights
-    # output_dir = self.output_dir
-    queue_length = 8 #self.queue_length
-    show_frame = False #self.show_frame
-    # os.makedirs(output_dir, exist_ok=True)
-    self.ball_detections_df = pd.DataFrame(columns=['frame', 'cx', 'cy', 'method'])
-    # Initialize the predicted points queue with the specified length
-    predicted_points_queue = queue.deque([None] * queue_length)
-
-    # Load the trained model with custom objects
+    model_weights_path = os.path.join("AI_models", "TrackNetV4.keras")
     model = load_model(
         model_weights_path, 
         custom_objects={
@@ -160,6 +152,62 @@ def collect_data_tracknet_v4_modified(self):
             'custom_loss': custom_loss,
         }
     )
+    print("✅ Model loaded successfully : ", model_weights_path)
+    # -------------------------
+    # 🔥 MODEL WARMUP
+    # -------------------------
+    try:
+        # Infer input shape dynamically
+        # input_shape = model.input_shape
+
+        # # Handle multiple inputs
+        # if isinstance(input_shape, list):
+        #     dummy_input = [
+        #         np.zeros([1] + list(shape[1:]), dtype=np.float32)
+        #         for shape in input_shape
+        #     ]
+        # else:
+        #     dummy_input = np.zeros([1] + list(input_shape[1:]), dtype=np.float32)
+        dummy_input = {
+            "input_layer": np.zeros((1, 9, 288, 512), dtype=np.float32)
+        }
+
+        _ = model(dummy_input, training=False)
+        # # Run a forward pass
+        # _ = model(dummy_input, training=False)
+
+    except Exception as e:
+        print(f"[WARNING] Model warmup failed: {e}")
+    return model
+
+def collect_data_tracknet_v4_modified(self, model=None):
+    """
+    Main function to handle video processing, model inference, and result saving.
+    """
+    if model is None:
+        model = pre_load_model()
+    else:
+        print("✅ Using pre-loaded V4 model for inference")
+    video_path = self.masked_video if self.masked_video else self.input_video_path #args.video_path
+    # model_weights_path = os.path.join("AI_models", "TrackNetV4.keras") #args.model_weights
+    # output_dir = self.output_dir
+    queue_length = 8 #self.queue_length
+    show_frame = False #self.show_frame
+    # os.makedirs(output_dir, exist_ok=True)
+    self.ball_detections_df = pd.DataFrame(columns=['frame', 'cx', 'cy', 'method'])
+    # Initialize the predicted points queue with the specified length
+    predicted_points_queue = queue.deque([None] * queue_length)
+
+    # Load the trained model with custom objects
+    # model = load_model(
+    #     model_weights_path, 
+    #     custom_objects={
+    #         'MotionPromptLayer': MotionPromptLayer,
+    #         'FusionLayerTypeA': FusionLayerTypeA,
+    #         'FusionLayerTypeB': FusionLayerTypeB,
+    #         'custom_loss': custom_loss,
+    #     }
+    # )
 
     # Read input video and set up output video settings
     video_capture = cv2.VideoCapture(video_path)

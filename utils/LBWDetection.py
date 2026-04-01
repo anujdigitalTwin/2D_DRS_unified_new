@@ -1701,6 +1701,7 @@ class LBWDetectionModel:
         self.pre_positions = []
         self.post_detected_positions = []
         self.impact_pos = None
+        self.two_boxes_image = None
        
     @handle_exception_and_logging
     def detect_and_crop(self, image, class_name='stumps'):
@@ -1958,6 +1959,42 @@ class LBWDetectionModel:
         return frame
     
     @handle_exception_and_logging
+    def keep_only_two_boxes(self):
+        """
+        Keeps only the regions inside the two bounding boxes and saves
+        the result next to self.input_video. Returns the saved file path.
+        """
+        img = self.overlayed_stump_image
+        boxes = self.DETECTED_BOXES
+
+        if img is None or len(boxes) != 2:
+            return None
+
+        h, w = img.shape[:2]
+
+        # Create mask
+        mask = np.zeros((h, w), dtype=np.uint8)
+
+        for (x1, y1, x2, y2) in boxes:
+            x1, y1 = max(0, int(x1)), max(0, int(y1))
+            x2, y2 = min(w, int(x2)), min(h, int(y2))
+            mask[y1:y2, x1:x2] = 255
+
+        result = cv2.bitwise_and(img, img, mask=mask)
+
+        # --- Build output path ---
+        video_path = self.input_video_path
+        base_dir = os.path.dirname(video_path)
+        video_name = os.path.splitext(os.path.basename(video_path))[0]
+
+        output_path = os.path.join(base_dir, f"{video_name}_two_boxes.png")
+
+        # Save image
+        cv2.imwrite(output_path, result)
+
+        return output_path
+
+    @handle_exception_and_logging
     def preprocess_video(self):
         print("Old Stump image path:", self.stump_img_path)
         self.masked_video, self.stump_img_path = extract_masked_region_video_and_image(self)
@@ -1969,6 +2006,7 @@ class LBWDetectionModel:
         print("🔍 Detecting new stumps in converted stump image...")
         self.overlayed_stump_image = self.detect_and_draw_boxes_with_overlay(cv2.imread(self.stump_img_path), stump_img=cv2.imread(self.stump_img_path), class_name='stumps', draw=False)
         self.second_stump_detection = True
+        self.two_boxes_image = self.keep_only_two_boxes()
         if self.DETECTED_BOXES: #self.check_stumps():
             print("New Stumps detected successfully:", self.DETECTED_BOXES)
         else:
@@ -2071,7 +2109,7 @@ class LBWDetectionModel:
         return
 
     @handle_exception_and_logging
-    def _collect_data_from_video(self, draw_bboxes=False):
+    def _collect_data_from_video(self, draw_bboxes=False, model_loaded = None):
         """
         First pass: Collects all data (frames, positions, flags) without trajectory drawing.
         Assumes stumps are detected once.
@@ -2106,7 +2144,7 @@ class LBWDetectionModel:
             collect_data_tracknet_v4(self, draw_bboxes)
         elif self.MODEL == "v4_modified":
             print("🔁 Using Run TrackNet v4 modified pipeline")
-            collect_data_tracknet_v4_modified(self)  
+            collect_data_tracknet_v4_modified(self, model = model_loaded)  
         elif self.MODEL == "yolo":
             print("🔁 Using YOLO  pipeline")
             collect_data_yolo(self, draw_bboxes)
@@ -2309,7 +2347,7 @@ class LBWDetectionModel:
         out.release()
 
     @handle_exception_and_logging
-    def process_video(self):
+    def process_video(self, model_loaded=None):
         """
         Orchestrates data collection and rendering post-detection.
         FIXED: Handle full toss (is_full_toss=True): no pitching (pitching_frame=None), only impact; trajectory grows to impact (treat as single growing phase), no post bounce, extension from impact if needed.
@@ -2321,7 +2359,7 @@ class LBWDetectionModel:
         - HITTING_FRAME=impact_frame +1; FULL_TOSS_FLAG=True.
         """
         # First pass: Collect data without drawing
-        self._collect_data_from_video(draw_bboxes=False)  # Set True if want bboxes in output
+        self._collect_data_from_video(draw_bboxes=False, model_loaded=model_loaded)  # Set True if want bboxes in output
         print(f"Total frames processed: {self.total_frames}")
         if len(self.ball_detections_df) < 3:
             return (False, "Insufficient ball detections")
@@ -2599,11 +2637,11 @@ class LBWDetectionModel:
             cy_orig = orig_sorted['cy'].values
             try:
                 if len(np.unique(frames_orig)) == len(frames_orig):  # Strict increasing
-                    spline_x = CubicSpline(frames_orig, cx_orig, bc_type='natural')
-                    spline_y = CubicSpline(frames_orig, cy_orig, bc_type='natural')
+                    spline_x = PchipInterpolator(frames_orig, cx_orig, bc_type='natural')
+                    spline_y = PchipInterpolator(frames_orig, cy_orig, bc_type='natural')
                     df_full['cx'] = [spline_x(f) for f in df_full['frame']]
                     df_full['cy'] = [spline_y(f) for f in df_full['frame']]
-                    smoothing_method = "CubicSpline"
+                    smoothing_method = "Pchip"
                     print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
                 else:
                     raise ValueError("Frames not strictly increasing after dedup")
@@ -2635,7 +2673,7 @@ class LBWDetectionModel:
         
         if n_points >= 5:
             window_length = min(11, n_points // 2 * 2 - 1)  # Odd window
-            polyorder = 2
+            polyorder = 1
             try:
                 df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
                 df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
@@ -3617,7 +3655,7 @@ class LBWDetectionModel:
             self.HITTING_RESULT = None
 
     @handle_exception_and_logging        
-    def get_result(self, input_video_path, stump_img_path, output_dir, righty = True, model = 'yolo'):
+    def get_result(self, input_video_path, stump_img_path, output_dir, righty = True, model = 'yolo', model_loaded = None):
         try:
             self.MODEL = model
             self.input_video_path = input_video_path
@@ -3654,7 +3692,7 @@ class LBWDetectionModel:
 
             self.preprocess_video()
 
-            result = self.process_video()
+            result = self.process_video(model_loaded)
             # print("Result:", result)total.
             if result[0] == False:
                 return result[1]
@@ -3937,7 +3975,8 @@ class LBWDetectionModel:
             print("Smoothed FINAL_TRAJECTORY_POINTS:")
             print(self.FINAL_TRAJECTORY_POINTS)
             ## Return Values ##
-            return self.masked_video, self.stump_img_path, self.percentageDetections, (
+            # return self.masked_video, self.stump_img_path, self.percentageDetections, (
+            return self.masked_video, self.two_boxes_image, self.percentageDetections, (
                 self.output_image_path,
                 self.output_video_path,
                 self.PITCH_FRAME,
