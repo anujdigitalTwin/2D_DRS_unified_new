@@ -540,6 +540,11 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
             add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
         elif impact == 1:
             add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+        ################################################# umpire's call scenario for impact
+        elif impact == 2:
+            add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+            add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+        ############################################
         add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
         add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
 
@@ -548,9 +553,14 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
         if pitching != 2:
             if impact == 0:
                 # add_overlay("Impact", overlay_files["Impact"][impact],frame_to_time(impact_frame), scale_factor)
-                 # add_overlay("Hitting", overlay_files["Hitting"][hitting], frame_to_time(hitting_frame),scale_factor)
+                # add_overlay("Hitting", overlay_files["Hitting"][hitting], frame_to_time(hitting_frame),scale_factor)
                 add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
                 add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+            ################################################# umpire's call scenario for impact #############################################################################
+            elif impact == 2:
+                add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+                add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+            #################################################################################################################################################################
             elif impact == 1:
                 # add_overlay("Impact", overlay_files["Impact"][impact], frame_to_time(impact_frame), scale_factor)
                 add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)

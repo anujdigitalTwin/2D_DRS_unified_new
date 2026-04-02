@@ -3650,7 +3650,7 @@ class LBWDetectionModel:
         elif hitting_text == "MISSING":
             self.HITTING_RESULT = 1
         elif hitting_text == "UMPIRE'S CALL":
-            self.HITTING_RESULT = 1
+            self.HITTING_RESULT = 2
         else:
             self.HITTING_RESULT = None
 
