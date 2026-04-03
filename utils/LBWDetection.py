@@ -2594,7 +2594,7 @@ class LBWDetectionModel:
         return (True, "successfully done")
 
     @handle_exception_and_logging
-    def smoothing(self):
+    def smoothing(self, polyorder=1):
         cutoff_frame = (
             self.PITCH_FRAME
             if self.PITCH_FRAME is not None
@@ -2637,8 +2637,8 @@ class LBWDetectionModel:
             cy_orig = orig_sorted['cy'].values
             try:
                 if len(np.unique(frames_orig)) == len(frames_orig):  # Strict increasing
-                    spline_x = PchipInterpolator(frames_orig, cx_orig, bc_type='natural')
-                    spline_y = PchipInterpolator(frames_orig, cy_orig, bc_type='natural')
+                    spline_x = PchipInterpolator(frames_orig, cx_orig)#, bc_type='natural')
+                    spline_y = PchipInterpolator(frames_orig, cy_orig)#, bc_type='natural')
                     df_full['cx'] = [spline_x(f) for f in df_full['frame']]
                     df_full['cy'] = [spline_y(f) for f in df_full['frame']]
                     smoothing_method = "Pchip"
@@ -2672,8 +2672,8 @@ class LBWDetectionModel:
             df_full['cy'] = df_full['cy'].interpolate(method='linear').ffill(limit=1).bfill(limit=1)
         
         if n_points >= 5:
-            window_length = min(11, n_points // 2 * 2 - 1)  # Odd window
-            polyorder = 1
+            window_length = min(51, n_points // 2 * 2 - 1)  # Odd window
+            #polyorder = 1
             try:
                 df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
                 df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
@@ -3702,7 +3702,10 @@ class LBWDetectionModel:
             
             self.ball_detections_df = self.ball_detections_df[self.ball_detections_df['frame'] <= self.IMPACT_FRAME]
             
+            # self.smoothing(2)
             self.smoothing_linear()
+            
+            
             # if self.PITCH_FRAME is not None and self.IMPACT_FRAME - self.PITCH_FRAME <= 4:
             #     self.smoothing_after1()
             # else:
@@ -3773,7 +3776,7 @@ class LBWDetectionModel:
                         if dt > 0:  # Valid frame gap
                             velocities_x.append(dx / dt)
                             velocities_y.append(dy / dt)
-                    print("Recent velocities (raw):", list(zip(velocities_x, velocities_y)))
+                    # print("Recent velocities (raw):", list(zip(velocities_x, velocities_y)))
                     # Filter out zero velocities and take median (most robust)
                     if velocities_x:
                         vx = np.median([v for v in velocities_x if abs(v) > 0.1])  # Ignore near-zero
@@ -3968,10 +3971,10 @@ class LBWDetectionModel:
 
             
             # self.FINAL_TRAJECTORY_POINTS = apply_pinch_smoothing(self.FINAL_TRAJECTORY_POINTS)
-            self.smoothing()
-            # print("Smoothed FINAL_TRAJECTORY_POINTS:")
-            # print(self.FINAL_TRAJECTORY_POINTS)
-            # self.smoothing_after()
+            self.smoothing(2)
+            # # print("Smoothed FINAL_TRAJECTORY_POINTS:")
+            # # print(self.FINAL_TRAJECTORY_POINTS)
+            # # self.smoothing_after()
             print("Smoothed FINAL_TRAJECTORY_POINTS:")
             print(self.FINAL_TRAJECTORY_POINTS)
             ## Return Values ##

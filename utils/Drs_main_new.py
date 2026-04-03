@@ -220,7 +220,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
             blend_factors = np.full(len(y_idx), 0.75)
 
         annotated = overlay_img[y_idx, x_idx].astype(np.float32)
-        yellow = np.array([0, 255, 255], dtype=np.float32)
+        yellow = np.array([150, 150, 150], dtype=np.float32)
 
         blended = annotated * (1 - blend_factors[:, None]) + yellow * blend_factors[:, None]
         overlay_img[y_idx, x_idx] = np.clip(blended, 0, 255).astype(np.uint8)
