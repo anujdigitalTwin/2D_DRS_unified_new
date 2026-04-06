@@ -3195,7 +3195,99 @@ class LBWDetectionModel:
         
         return (True, f"✅ Hawkeye smoothing: {smoothing_method}+Kalman on bounce@{bounce_frame}")
 
+    @handle_exception_and_logging 
+    def find_tangent_and_fit_line(self):
+        print("Linear smoothing Pre-Pitching:",self.PITCH_FRAME)
+        if self.PITCH_FRAME is None:
+            return (False, "No PITCH_FRAME available")
+        cutoff_frame1 = self.PITCH_FRAME
+        print(f"  Pitch frame: {cutoff_frame1}")
 
+        df = self.FINAL_TRAJECTORY_POINTS[(self.FINAL_TRAJECTORY_POINTS["frame"] <= cutoff_frame1)].copy()
+        # Sort by frame
+        df = df.sort_values('frame')#.reset_index(drop=True)
+        
+        # External point P (last frame)
+        P = df.iloc[-1]
+        x0, y0 = P['cx'], P['cy']
+        
+        # Curve points (exclude P)
+        curve_df = df.iloc[:-1].reset_index(drop=True)
+        n = len(curve_df)
+        
+        best_idx = None
+        min_error = float('inf')
+        
+        # --- Step 1: Find tangent point using angle comparison ---
+        for i in range(n-1, 0, -1):
+            xi, yi = curve_df.loc[i, ['cx', 'cy']]
+            
+            # slope from P to current point
+            if xi == x0:
+                continue
+            m_line = (yi - y0) / (xi - x0)
+            theta_line = np.arctan(m_line)
+            
+            # curve slope (central diff preferred)
+            if i > 0 and i < n-1:
+                x_prev, y_prev = curve_df.loc[i-1, ['cx', 'cy']]
+                x_next, y_next = curve_df.loc[i+1, ['cx', 'cy']]
+                
+                if (x_next - x_prev) == 0:
+                    continue
+                m_curve = (y_next - y_prev) / (x_next - x_prev)
+            else:
+                x_prev, y_prev = curve_df.loc[i-1, ['cx', 'cy']]
+                if (xi - x_prev) == 0:
+                    continue
+                m_curve = (yi - y_prev) / (xi - x_prev)
+            
+            theta_curve = np.arctan(m_curve)
+            
+            error = abs(theta_line - theta_curve)
+            
+            if error < min_error:
+                min_error = error
+                best_idx = i
+        
+        if best_idx is None:
+            return None
+        
+        # --- Step 2: Extract tangent point ---
+        print(f"  Best tangent index: {best_idx}")
+        # best_idx -= 1
+        tangent_point = curve_df.loc[best_idx]
+
+        print(f"  Tangent point found at frame {tangent_point['frame']} with angle error {min_error:.4f} radians")
+        
+        # --- Endpoints (STRICTLY preserved) ---
+        start = df.iloc[best_idx]
+        end = df.iloc[-1]
+
+        f0, x0, y0 = start['frame'], start['cx'], start['cy']
+        f1, x1, y1 = end['frame'], end['cx'], end['cy']
+
+        if f1 == f0:
+            raise ValueError("Invalid frame range")
+
+        # --- Interpolation parameter ---
+        # t = (self.ball_detections_df['frame'] - f0) / (f1 - f0)
+
+        # Create mask for only the required frame range
+        mask = (self.FINAL_TRAJECTORY_POINTS['frame'] >= f0) & (self.FINAL_TRAJECTORY_POINTS['frame'] <= f1)
+        print("Before linear fit, frames in range:", self.FINAL_TRAJECTORY_POINTS[mask])
+        # Compute t ONLY for masked frames
+        frames = self.FINAL_TRAJECTORY_POINTS.loc[mask, 'frame']
+        t = (frames - f0) / (f1 - f0)
+
+        # Apply straight line ONLY within range
+        self.FINAL_TRAJECTORY_POINTS.loc[mask, 'cx'] = x0 + t * (x1 - x0)
+        self.FINAL_TRAJECTORY_POINTS.loc[mask, 'cy'] = y0 + t * (y1 - y0)
+        print("After linear fit, frames in range:", self.FINAL_TRAJECTORY_POINTS[mask])
+        return (True, "Pre-pitch tangential linear fit successful")
+    
+
+    @handle_exception_and_logging 
     def smoothing_linear(self):
         print("Linear interpolation post-Pitching:",self.PITCH_FRAME)
         if self.PITCH_FRAME is None:
@@ -3972,6 +4064,7 @@ class LBWDetectionModel:
             
             # self.FINAL_TRAJECTORY_POINTS = apply_pinch_smoothing(self.FINAL_TRAJECTORY_POINTS)
             self.smoothing(2)
+            self.find_tangent_and_fit_line()
             # # print("Smoothed FINAL_TRAJECTORY_POINTS:")
             # # print(self.FINAL_TRAJECTORY_POINTS)
             # # self.smoothing_after()
