@@ -276,6 +276,8 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
         active_trajectory = trajectory_pre_pitch
     elif pitching != 2 and impact == 1:
         active_trajectory = trajectory_till_impact
+    elif pitching != 2 and impact == 2  and decision == 1:
+        active_trajectory = trajectory_till_impact
     else:
         active_trajectory = trajectory_points
 
@@ -426,17 +428,38 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     #     return False
 
 
-    def review_status(final_decision_bool, umpire_index):
+    def review_status(final_decision_bool, umpire_index, impact):
         umpire_bool = True if umpire_index == 1 else False
+            # ✅ Check FIRST
+        if impact == 2:
+            return ["review retained.png", False]
         return ["review retained.png",False] if final_decision_bool != umpire_bool else ["review lost.png",True]
 
     DECISION_OFFSET_FRAMES = 2
     REVIEW_OFFSET_FRAMES = 2
     Hitting_OFFSET_frame = 2
 
-    final_decision_bool = decision(pitching, impact, hitting)
+    # final_decision_bool = decision(pitching, impact, hitting)
+    # final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
+    # review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire, impact)
+
+        # ✅ Step 1: Final decision logic
+    if impact == 2:
+        # Umpire call → decision sticks with umpire
+        final_decision_bool = (umpire == 1)   # 1 = NOT OUT, 0 = OUT
+    else:
+        final_decision_bool = decision(pitching, impact, hitting)
+
+
+    # ✅ Step 2: Decision image
     final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
-    review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire)
+
+
+    # ✅ Step 3: Review result
+    review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire, impact)
+
+
+
     print("Review lapse flag:", review_lapse_flag)
     # ------------------------------------------------------
 
@@ -538,15 +561,25 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
         if impact == 0:
             add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
             add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+            add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+            add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+
         elif impact == 1:
             add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+            add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+            add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+
         ################################################# umpire's call scenario for impact
         elif impact == 2:
             add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
-            add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
-        ############################################
-        add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
-        add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+            if umpire == 0:
+                add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+                add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+                add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+
+            if umpire == 1:
+
+                add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
 
     else:
         add_overlay("Pitching", overlay_files["Pitching"][pitching],frame_to_time(pitching_frame), scale_factor)
@@ -556,20 +589,32 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
                 # add_overlay("Hitting", overlay_files["Hitting"][hitting], frame_to_time(hitting_frame),scale_factor)
                 add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
                 add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+                add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+                add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+
             ################################################# umpire's call scenario for impact #############################################################################
             elif impact == 2:
                 add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
-                add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+                if umpire == 0:
+                    add_overlay("Hitting", overlay_files["Hitting"][hitting], clamp_time(frame_to_time(hitting_frame), video_duration), scale_factor)
+                    add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+                    add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+                if umpire == 1:
+                    add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+
             #################################################################################################################################################################
             elif impact == 1:
                 # add_overlay("Impact", overlay_files["Impact"][impact], frame_to_time(impact_frame), scale_factor)
                 add_overlay("Impact", overlay_files["Impact"][impact], clamp_time(frame_to_time(impact_frame), video_duration), scale_factor)
+                add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+                add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+
         elif pitching == 2:
             print("🏏 No valid pitch — skipping Impact and Hitting overlays.")     
         # add_overlay("FinalDecision", final_decision_img, frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), scale_factor)
         #add_overlay("ReviewResult", review_result_img, frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), scale_factor)
-        add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
-        add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
+            add_overlay("FinalDecision", final_decision_img, clamp_time(frame_to_time(hitting_frame + DECISION_OFFSET_FRAMES), video_duration), scale_factor)
+            add_overlay("ReviewResult", review_result_img, clamp_time(frame_to_time(hitting_frame + REVIEW_OFFSET_FRAMES), video_duration), scale_factor)
 
     # Final render
     final = CompositeVideoClip([clip for clip in clips if clip])
