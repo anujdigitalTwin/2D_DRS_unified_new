@@ -22,8 +22,8 @@ from scipy.optimize import curve_fit
 import warnings
 from utils.track_net_v2.track_net_v2 import collect_data_tracknet_v2
 from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
-# from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
-# from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_tracknet_v4_modified
+from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
+from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_tracknet_v4_modified
 from utils.track_net_v5.tracknet_v5_runner import collect_data_tracknet_v5
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
@@ -2160,28 +2160,28 @@ class LBWDetectionModel:
         self.percentageDetections = len(self.ball_detections_df) / self.total_frames * 100.0
         print(f"✅ Detection Summary: {len(self.ball_detections_df)} / {self.total_frames} frames ({self.percentageDetections:.2f}%)")
         
-        # ## Send the detections for review:
-        # annotated_image = annotate_image(self.stump_img_path, self.ball_detections_df)
-        # print("This how the detections look right now:", annotated_image)
+        ## Send the detections for review:
+        annotated_image = annotate_image(self.stump_img_path, self.ball_detections_df)
+        print("This how the detections look right now:", annotated_image)
 
-        # # Use abstracted annotation portal
-        # #from utils.annotation_portal import review_ball_detections
-        # #self.ball_detections_df = review_ball_detections(annotated_image, self.ball_detections_df, self.input_video_path)
-        # result = send_annotated_image_for_check(annotated_image, self.input_video_path)
+        # Use abstracted annotation portal
+        #from utils.annotation_portal import review_ball_detections
+        #self.ball_detections_df = review_ball_detections(annotated_image, self.ball_detections_df, self.input_video_path)
+        result = send_annotated_image_for_check(annotated_image, self.input_video_path)
 
-        # if result is None:
-        #     decision, new_df = None, None
-        # else:
-        #     decision, new_df = result
+        if result is None:
+            decision, new_df = None, None
+        else:
+            decision, new_df = result
 
-        # if decision is None:
-        #     print("⌛ No review response received. Continuing normal flow.")
-        # elif decision == "reject_with_annotation":
-        #     print(f"New Ball detections: {new_df}")
-        #     print("❌ Reviewer rejected.")
-        #     self.ball_detections_df = new_df
-        # elif decision == "approve":
-        #     print("✅ Reviewer approved.")
+        if decision is None:
+            print("⌛ No review response received. Continuing normal flow.")
+        elif decision == "reject_with_annotation":
+            print(f"New Ball detections: {new_df}")
+            print("❌ Reviewer rejected.")
+            self.ball_detections_df = new_df
+        elif decision == "approve":
+            print("✅ Reviewer approved.")
         return
 
     @handle_exception_and_logging
