@@ -36,7 +36,7 @@ from utils.drs_review_server import router as review_server_router
 from utils.annotation_server import router as annotation_server_router
 from utils.annotation_server_state import annotation_state
 from utils.track_net_v4_modified.tracknet_collect_v4 import pre_load_model
-
+from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import pre_load_model_onnx
 
 # Load environment variables from .env
 from dotenv import load_dotenv
@@ -55,10 +55,15 @@ DETECTION_MODEL = os.getenv("MODEL_VERSION", "yolo")  # or "tracknet_v4_modified
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if DETECTION_MODEL == "v4_modified":
-        print("🚀 Loading TrackNet model...")
+        print("🚀 Loading TrackNetV4 model...")
         app.state.tracknet_model = pre_load_model()
-        print("✅ TrackNet model ready")
-
+        print("✅ TrackNetV4 model ready")
+    elif DETECTION_MODEL == "v4_modified_onnx":
+        print("🚀 Loading TrackNetV4 ONNX model...")
+        app.state.tracknet_model = pre_load_model_onnx()
+        print("✅ TrackNetV4 ONNX model ready")
+    else:
+        app.state.tracknet_model = None
     yield
 
     print("🧹 Shutdown cleanup")

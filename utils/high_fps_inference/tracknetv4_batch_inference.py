@@ -1,4 +1,5 @@
 import argparse
+import csv
 import glob
 import os
 import sys
@@ -14,14 +15,18 @@ if str(PROJECT_ROOT) not in sys.path:
 from utils.track_net_v4.trackne_pipeline_v4 import run_tracknet
 
 
-DEFAULT_INPUT_DIR = "/home/ubuntu/clips"
-DEFAULT_OUTPUT_DIR = "/home/ubuntu/clips/tracknetv4_4k_inference results"
+DEFAULT_INPUT_DIR = "/mnt/e2e-server-data/home/ubuntu/16apr_weekend_videos_testing/input"
+DEFAULT_OUTPUT_DIR = "/mnt/e2e-server-data/home/ubuntu/16apr_weekend_videos_testing/output"
 DEFAULT_MODEL_PATH = str(PROJECT_ROOT / "AI_models" / "TrackNetV4.keras")
 
 
 def find_mp4_files(video_dir: str):
-    pattern = os.path.join(video_dir, "*.mp4")
-    return sorted(glob.glob(pattern))
+    matches = []
+    for root, _, files in os.walk(video_dir):
+        for filename in files:
+            if filename.lower().endswith(".mp4"):
+                matches.append(os.path.join(root, filename))
+    return sorted(matches)
 
 
 def pick_videos(video_dir: str, videos_arg: str | None):
@@ -39,8 +44,33 @@ def pick_videos(video_dir: str, videos_arg: str | None):
     return sorted(selected)
 
 
+def compute_detection_percentage_from_csv(csv_path: str) -> float | None:
+    if not os.path.isfile(csv_path):
+        return None
+
+    try:
+        with open(csv_path, newline="", encoding="utf-8") as csv_file:
+            reader = csv.DictReader(csv_file)
+            total_frames = 0
+            visible_frames = 0
+            for row in reader:
+                total_frames += 1
+                visible_frames += int(row.get("Visibility", "0") or 0)
+
+        if total_frames == 0:
+            return None
+        return (visible_frames / total_frames) * 100.0
+    except Exception:
+        return None
+
+
 def run_batch(video_dir: str, output_root: str, model_path: str, queue_length: int, videos_arg: str | None = None):
     os.makedirs(output_root, exist_ok=True)
+
+    summary_csv_path = os.path.join(output_root, "detection_percentages.csv")
+    with open(summary_csv_path, "w", newline="", encoding="utf-8") as summary_file:
+        writer = csv.writer(summary_file)
+        writer.writerow(["filename", "detection_percentage"])
 
     videos = pick_videos(video_dir, videos_arg)
     if not videos:
@@ -50,10 +80,13 @@ def run_batch(video_dir: str, output_root: str, model_path: str, queue_length: i
     print(f"Found {len(videos)} .mp4 file(s)")
     print(f"Model path: {model_path}")
     print(f"Output root: {output_root}")
+    print(f"Detection summary CSV: {summary_csv_path}")
 
     for index, video_path in tqdm(enumerate(videos, start=1), total=len(videos), desc="TrackNetV4 Batch", unit="video"):
+        relative_video_path = os.path.relpath(video_path, start=video_dir)
+        relative_video_path = relative_video_path.replace(os.sep, "/")
         video_name = os.path.splitext(os.path.basename(video_path))[0]
-        per_video_output_dir = os.path.join(output_root, video_name)
+        per_video_output_dir = os.path.join(output_root, os.path.dirname(relative_video_path), video_name)
         os.makedirs(per_video_output_dir, exist_ok=True)
         log_path = os.path.join(per_video_output_dir, f"{video_name}.log")
 
@@ -63,6 +96,7 @@ def run_batch(video_dir: str, output_root: str, model_path: str, queue_length: i
         start_time = time.time()
         status = "SUCCESS"
         error_message = ""
+        detection_percentage = None
 
         try:
             run_tracknet(
@@ -71,7 +105,9 @@ def run_batch(video_dir: str, output_root: str, model_path: str, queue_length: i
                 output_dir=per_video_output_dir,
                 queue_length=queue_length,
             )
-        except Exception as exc:
+            detection_csv_path = os.path.join(per_video_output_dir, f"{video_name}_predict.csv")
+            detection_percentage = compute_detection_percentage_from_csv(detection_csv_path)
+        except (Exception, SystemExit) as exc:
             status = "FAILED"
             error_message = str(exc)
             tqdm.write(f"Error while processing {video_path}: {error_message}")
@@ -83,12 +119,29 @@ def run_batch(video_dir: str, output_root: str, model_path: str, queue_length: i
             log_file.write(f"output_dir={per_video_output_dir}\n")
             log_file.write(f"status={status}\n")
             log_file.write(f"inference_time_seconds={elapsed_seconds:.3f}\n")
+            if detection_percentage is not None:
+                log_file.write(f"detection_percent={detection_percentage:.2f}\n")
             if error_message:
                 log_file.write(f"error={error_message}\n")
 
-        tqdm.write(f"Status: {status} | Time: {elapsed_seconds:.2f}s | {log_path}")
+        with open(summary_csv_path, "a", newline="", encoding="utf-8") as summary_file:
+            writer = csv.writer(summary_file)
+            writer.writerow([
+                relative_video_path,
+                f"{detection_percentage:.2f}" if detection_percentage is not None else "",
+            ])
 
-    tqdm.write("\n✅ Batch inference completed.")
+        if detection_percentage is not None:
+            tqdm.write(
+                f"Status: {status} | Time: {elapsed_seconds:.2f}s | "
+                f"Detection: {detection_percentage:.2f}% | {log_path}"
+            )
+        else:
+            tqdm.write(
+                f"Status: {status} | Time: {elapsed_seconds:.2f}s | Detection: N/A | {log_path}"
+            )
+
+    tqdm.write(f"\n✅ Batch inference completed. Summary CSV available at: {summary_csv_path}")
 
 
 def parse_args():

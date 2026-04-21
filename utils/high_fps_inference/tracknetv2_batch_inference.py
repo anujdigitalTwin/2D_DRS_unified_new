@@ -67,7 +67,12 @@ def run_tracknet_v2(video_path: str, model_path: str) -> pd.DataFrame:
         ball_detections_df=pd.DataFrame(columns=["frame", "cx", "cy", "method"]),
     )
     collect_data_tracknet_v2(context, draw_bboxes=False)
-    return context.ball_detections_df.copy()
+    df = context.ball_detections_df.copy()
+    if df.empty:
+        return df
+
+    df["frame"] = df["frame"].astype(int) - 1
+    return df.sort_values("frame").drop_duplicates(subset=["frame", "cx", "cy"]).reset_index(drop=True)
 
 
 def render_annotated_video(video_path: str, df: pd.DataFrame, output_path: str):
@@ -110,7 +115,6 @@ def render_annotated_video(video_path: str, df: pd.DataFrame, output_path: str):
         if not ok:
             break
 
-        frame_idx += 1
         points = detections_by_frame.get(frame_idx, [])
         for cx, cy in points:
             cv2.circle(frame, (cx, cy), 8, (0, 0, 255), -1)
@@ -136,6 +140,7 @@ def render_annotated_video(video_path: str, df: pd.DataFrame, output_path: str):
             cv2.LINE_AA,
         )
         writer.write(frame)
+        frame_idx += 1
 
     cap.release()
     writer.release()

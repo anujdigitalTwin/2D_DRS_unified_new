@@ -25,3 +25,4 @@ PyYAML
 tensorboard
 calflops
 transformers
+onnxruntime-gpu

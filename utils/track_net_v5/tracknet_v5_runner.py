@@ -39,7 +39,7 @@ def collect_data_tracknet_v5(self, draw_bboxes=False):
     # -----------------------------
     # Load model
     # -----------------------------
-    model_path = os.path.join("AI_models", "epoch_14.pth")
+    model_path = os.path.join("AI_models", "TrackNetV5.pth")
 
     MODEL_CONFIG = dict(
         type='TrackNetV5',

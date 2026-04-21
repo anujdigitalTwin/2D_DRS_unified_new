@@ -360,34 +360,34 @@ def run_drs_pipeline(
         return results_dict
     else:
         # If all model runs failed, skip review flow and return safely.
-        # if trim_check:
-        #     if not best_video:
-        #         print("⚠️ No successful model output video found. Skipping reviewer stage.")
-        #         return None, review_lapse_flag
+        if trim_check:
+            if not best_video:
+                print("⚠️ No successful model output video found. Skipping reviewer stage.")
+                return None, review_lapse_flag
 
-        #     result = send_last_frame_for_review(best_video, input_video_path)
+            result = send_last_frame_for_review(best_video, input_video_path)
 
-        #     if result is None:
-        #         decision, release_frame = None, None
-        #     else:
-        #         decision, release_frame = result
-        #     if decision is None:
-        #         print("⌛ No review response received. Continuing normal flow.")
-        #     elif decision == "reject_with_frame":
-        #         print(f"User selected frame: {release_frame}")
-        #         print("❌ Reviewer rejected.")
-        #         input_video_path = trim_video_from_frame(input_video_path,release_frame)
-        #         best_video, percentDetection, review_lapse_flag = drs_pipeline(
-        #             input_video_path=input_video_path,
-        #             stump_img_path=stump_img_path,
-        #             batsman_side=batsman_side,
-        #             umpiresCall=umpiresCall,
-        #             # reviewer=reviewer,
-        #             model_version=model_version
-        #         )
+            if result is None:
+                decision, release_frame = None, None
+            else:
+                decision, release_frame = result
+            if decision is None:
+                print("⌛ No review response received. Continuing normal flow.")
+            elif decision == "reject_with_frame":
+                print(f"User selected frame: {release_frame}")
+                print("❌ Reviewer rejected.")
+                input_video_path = trim_video_from_frame(input_video_path,release_frame)
+                best_video, percentDetection, review_lapse_flag = drs_pipeline(
+                    input_video_path=input_video_path,
+                    stump_img_path=stump_img_path,
+                    batsman_side=batsman_side,
+                    umpiresCall=umpiresCall,
+                    # reviewer=reviewer,
+                    model_version=model_version
+                )
 
-        #     elif decision == "approve":
-        #         print("✅ Reviewer approved.")
+            elif decision == "approve":
+                print("✅ Reviewer approved.")
 
             
         return best_video, False#review_lapse_flag

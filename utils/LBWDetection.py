@@ -24,6 +24,7 @@ from utils.track_net_v2.track_net_v2 import collect_data_tracknet_v2
 from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
 from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
 from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_tracknet_v4_modified
+from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import collect_data_tracknet_v4_modified_onnx
 from utils.track_net_v5.tracknet_v5_runner import collect_data_tracknet_v5
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
@@ -2148,6 +2149,9 @@ class LBWDetectionModel:
             from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_tracknet_v4_modified
             print("🔁 Using Run TrackNet v4 modified pipeline")
             collect_data_tracknet_v4_modified(self, model = model_loaded)  
+        elif self.MODEL == "v4_modified_onnx":
+            print("🔁 Using Run TrackNet v4 modified ONNX pipeline")
+            collect_data_tracknet_v4_modified_onnx(self)
         elif self.MODEL == "v5":
             print("🔁 Using Run TrackNet v5 pipeline")
             collect_data_tracknet_v5(self, draw_bboxes)
@@ -2160,7 +2164,7 @@ class LBWDetectionModel:
         self.percentageDetections = len(self.ball_detections_df) / self.total_frames * 100.0
         print(f"✅ Detection Summary: {len(self.ball_detections_df)} / {self.total_frames} frames ({self.percentageDetections:.2f}%)")
         
-        ## Send the detections for review:
+        # Send the detections for review:
         annotated_image = annotate_image(self.stump_img_path, self.ball_detections_df)
         print("This how the detections look right now:", annotated_image)
 
