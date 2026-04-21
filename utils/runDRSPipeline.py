@@ -308,7 +308,7 @@ def run_drs_pipeline(
     ## De-duplication step to clean input video before feeding into DRS pipeline
     print("🔍 Removing duplicate frames from input video...")
     dedup_video_path = os.path.splitext(input_video_path)[0] + "_dedup.mp4"
-    remove_duplicate_frames(input_video_path, cleanup=True)
+    remove_duplicate_frames(input_video_path)
     input_video_path = dedup_video_path
     print(f"✅ De-duplication completed. Updated input video: {input_video_path}")
 

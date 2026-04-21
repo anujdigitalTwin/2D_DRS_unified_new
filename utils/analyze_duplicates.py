@@ -117,44 +117,69 @@ def pil_gray_from_array(frame_bgr):
     return img.convert("L").resize((128, 72), Image.LANCZOS)
 
 
-def extract_and_filter_frames(video_path, dedup_dir):
+def extract_filter_and_encode(video_path, output_video):
     """
-    Read frames directly from video in memory via OpenCV.
-    Uses the same rms_diff + grayscale-thumbnail comparison as filter_duplicates,
-    but skips writing all frames to disk first — only kept frames are written.
+    Read frames from video in memory, compare with rms_diff, and pipe
+    non-duplicate frames directly into ffmpeg (libx264) via stdin.
+    No intermediate frames folder needed at all.
 
     Returns:
         (total_frames, kept_frames)
     """
-    os.makedirs(dedup_dir, exist_ok=True)
-
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         raise RuntimeError(f"Failed to open video: {video_path}")
+
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    if fps <= 1 or fps > 240:
+        fps = 30
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+    cmd = [
+        FFMPEG,
+        "-y",
+        "-f", "rawvideo",
+        "-vcodec", "rawvideo",
+        "-s", f"{width}x{height}",
+        "-pix_fmt", "bgr24",
+        "-r", str(fps),
+        "-i", "pipe:0",
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        output_video,
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     total = 0
     kept = 0
     prev = None
 
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
-        total += 1
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            total += 1
 
-        curr = pil_gray_from_array(frame)
+            curr = pil_gray_from_array(frame)
 
-        if prev is None or rms_diff(prev, curr) > THRESHOLD:
-            out_path = os.path.join(dedup_dir, f"frame_{kept:04d}.png")
-            cv2.imwrite(out_path, frame)
-            kept += 1
-            prev = curr
+            if prev is None or rms_diff(prev, curr) > THRESHOLD:
+                proc.stdin.write(frame.tobytes())
+                kept += 1
+                prev = curr
+    finally:
+        cap.release()
+        proc.stdin.close()
+        proc.wait()
 
-    cap.release()
+    if proc.returncode != 0:
+        raise RuntimeError("FFmpeg encoding failed during deduplication")
+
     return total, kept
 
 
-def remove_duplicate_frames(video_path, cleanup=True):
+def remove_duplicate_frames(video_path):
     """
     Args:
         video_path (str): input video path
@@ -169,20 +194,11 @@ def remove_duplicate_frames(video_path, cleanup=True):
 
     base_dir = os.path.dirname(video_path)
     name = os.path.splitext(os.path.basename(video_path))[0]
-    dedup_dir = os.path.join(base_dir, f"{name}_dedup_frames")
     output_video = os.path.join(base_dir, f"{name}_dedup.mp4")
 
-    # Step 1+2 combined: read frames in memory, write only kept frames to dedup_dir
-    total_og_frames, _ = extract_and_filter_frames(video_path, dedup_dir)
+    # Single pass: read, compare, encode — no intermediate folder
+    total_og_frames, total_dedup_frames = extract_filter_and_encode(video_path, output_video)
 
-    # Step 3: rebuild video
-    rebuild_video(dedup_dir, output_video)
-
-    total_dedup_frames = int(cv2.VideoCapture(output_video).get(cv2.CAP_PROP_FRAME_COUNT))
     print(f"Original frames: {total_og_frames}, Deduplicated frames: {total_dedup_frames}, Percentage of useful frames: {100 * (total_dedup_frames) / total_og_frames:.2f}%")
-
-    # Step 4: cleanup
-    if cleanup:
-        shutil.rmtree(dedup_dir, ignore_errors=True)
 
     return output_video
