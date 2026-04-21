@@ -2111,7 +2111,7 @@ class LBWDetectionModel:
         return
 
     @handle_exception_and_logging
-    def _collect_data_from_video(self, draw_bboxes=False, model_loaded = None):
+    def _collect_data_from_video(self, draw_bboxes=False, model_loaded = None, session=None, input_name=None, output_name=None):
         """
         First pass: Collects all data (frames, positions, flags) without trajectory drawing.
         Assumes stumps are detected once.
@@ -2151,7 +2151,7 @@ class LBWDetectionModel:
             collect_data_tracknet_v4_modified(self, model = model_loaded)  
         elif self.MODEL == "v4_modified_onnx":
             print("🔁 Using Run TrackNet v4 modified ONNX pipeline")
-            collect_data_tracknet_v4_modified_onnx(self)
+            collect_data_tracknet_v4_modified_onnx(self, session=session, input_name=input_name, output_name=output_name)
         elif self.MODEL == "v5":
             print("🔁 Using Run TrackNet v5 pipeline")
             collect_data_tracknet_v5(self, draw_bboxes)
@@ -2171,21 +2171,21 @@ class LBWDetectionModel:
         # Use abstracted annotation portal
         #from utils.annotation_portal import review_ball_detections
         #self.ball_detections_df = review_ball_detections(annotated_image, self.ball_detections_df, self.input_video_path)
-        result = send_annotated_image_for_check(annotated_image, self.input_video_path)
+        # result = send_annotated_image_for_check(annotated_image, self.input_video_path)
 
-        if result is None:
-            decision, new_df = None, None
-        else:
-            decision, new_df = result
+        # if result is None:
+        #     decision, new_df = None, None
+        # else:
+        #     decision, new_df = result
 
-        if decision is None:
-            print("⌛ No review response received. Continuing normal flow.")
-        elif decision == "reject_with_annotation":
-            print(f"New Ball detections: {new_df}")
-            print("❌ Reviewer rejected.")
-            self.ball_detections_df = new_df
-        elif decision == "approve":
-            print("✅ Reviewer approved.")
+        # if decision is None:
+        #     print("⌛ No review response received. Continuing normal flow.")
+        # elif decision == "reject_with_annotation":
+        #     print(f"New Ball detections: {new_df}")
+        #     print("❌ Reviewer rejected.")
+        #     self.ball_detections_df = new_df
+        # elif decision == "approve":
+        #     print("✅ Reviewer approved.")
         return
 
     @handle_exception_and_logging
@@ -2357,7 +2357,7 @@ class LBWDetectionModel:
         out.release()
 
     @handle_exception_and_logging
-    def process_video(self, model_loaded=None):
+    def process_video(self, model_loaded=None, session=None, input_name=None, output_name=None):
         """
         Orchestrates data collection and rendering post-detection.
         FIXED: Handle full toss (is_full_toss=True): no pitching (pitching_frame=None), only impact; trajectory grows to impact (treat as single growing phase), no post bounce, extension from impact if needed.
@@ -2369,7 +2369,7 @@ class LBWDetectionModel:
         - HITTING_FRAME=impact_frame +1; FULL_TOSS_FLAG=True.
         """
         # First pass: Collect data without drawing
-        self._collect_data_from_video(draw_bboxes=False, model_loaded=model_loaded)  # Set True if want bboxes in output
+        self._collect_data_from_video(draw_bboxes=False, model_loaded=model_loaded, session=session, input_name=input_name, output_name=output_name)  # Set True if want bboxes in output
         print(f"Total frames processed: {self.total_frames}")
         if len(self.ball_detections_df) < 3:
             return (False, "Insufficient ball detections")
@@ -3757,9 +3757,12 @@ class LBWDetectionModel:
             self.HITTING_RESULT = None
 
     @handle_exception_and_logging        
-    def get_result(self, input_video_path, stump_img_path, output_dir, righty = True, model = 'yolo', model_loaded = None):
+    def get_result(self, input_video_path, stump_img_path, output_dir, righty = True, model = 'yolo', model_loaded = None, session=None, input_name=None, output_name=None):
         try:
             self.MODEL = model
+            self.SESSION = session
+            self.INPUT_NAME = input_name
+            self.OUTPUT_NAME = output_name
             self.input_video_path = input_video_path
             print("Input video path:", self.input_video_path)
             self.stump_img_path = stump_img_path
@@ -3794,7 +3797,7 @@ class LBWDetectionModel:
 
             self.preprocess_video()
 
-            result = self.process_video(model_loaded)
+            result = self.process_video(model_loaded, session, input_name, output_name)
             # print("Result:", result)total.
             if result[0] == False:
                 return result[1]

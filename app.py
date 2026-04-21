@@ -57,17 +57,19 @@ async def lifespan(app: FastAPI):
     if DETECTION_MODEL == "v4_modified":
         print("🚀 Loading TrackNetV4 model...")
         app.state.tracknet_model = pre_load_model()
+        app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None
         print("✅ TrackNetV4 model ready")
     elif DETECTION_MODEL == "v4_modified_onnx":
         print("🚀 Loading TrackNetV4 ONNX model...")
-        app.state.tracknet_model = pre_load_model_onnx()
+        app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = pre_load_model_onnx()
+        app.state.tracknet_model = None  # Set to None since we're using ONNX session instead
         print("✅ TrackNetV4 ONNX model ready")
     else:
-        app.state.tracknet_model = None
+        app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
     yield
 
     print("🧹 Shutdown cleanup")
-    app.state.tracknet_model = None
+    app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
 
 
 
@@ -462,6 +464,9 @@ async def balltracking(
     except (json.JSONDecodeError, ValidationError) as e:
         raise HTTPException(status_code=400, detail=f"Invalid meta JSON: {str(e)}")
     tracknet_model = request.app.state.tracknet_model
+    session = request.app.state.tracknet_onnx_session
+    input_name = request.app.state.tracknet_onnx_input_shape
+    output_name = request.app.state.tracknet_onnx_output_shape
     # Prepare destination folder
     _ensure_dir(BALLTRACK_DIR)
     batch_dir = _ensure_dir(os.path.join(BALLTRACK_DIR, _timestamp()))
@@ -504,7 +509,10 @@ async def balltracking(
             batsman_side=batsman_side,
             umpiresCall=umpiresCall,
             # reviewer= reviewer
-            model_loaded=tracknet_model
+            model_loaded=tracknet_model,
+            onnx_session=session,
+            onnx_input_name=input_name,
+            onnx_output_name=output_name
         )
     except ModuleNotFoundError as e:
         raise HTTPException(status_code=500, detail=f"Missing dependency for DRS pipeline: {getattr(e, 'name', str(e))}")
