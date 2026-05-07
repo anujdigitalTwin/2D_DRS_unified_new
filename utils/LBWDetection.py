@@ -219,7 +219,7 @@ def robust_scale(data, method='mad', constant=1.4826):
     return mad(data)  # Fallback
 
 @handle_exception_and_logging
-def remove_outliers_kalman_mahalanobis(df, thresh=9.0, min_points=5):
+def remove_outliers_kalman_mahalanobis(df, thresh=15.0, min_points=5):
     """
     Fixed version: Proper Kalman smoothing + Mahalanobis on residuals.
     """
@@ -2169,23 +2169,22 @@ class LBWDetectionModel:
         print("This how the detections look right now:", annotated_image)
 
         # Use abstracted annotation portal
-        #from utils.annotation_portal import review_ball_detections
-        #self.ball_detections_df = review_ball_detections(annotated_image, self.ball_detections_df, self.input_video_path)
-        # result = send_annotated_image_for_check(annotated_image, self.input_video_path)
+        
+        result = send_annotated_image_for_check(annotated_image, self.input_video_path)
 
-        # if result is None:
-        #     decision, new_df = None, None
-        # else:
-        #     decision, new_df = result
+        if result is None:
+            decision, new_df = None, None
+        else:
+            decision, new_df = result
 
-        # if decision is None:
-        #     print("⌛ No review response received. Continuing normal flow.")
-        # elif decision == "reject_with_annotation":
-        #     print(f"New Ball detections: {new_df}")
-        #     print("❌ Reviewer rejected.")
-        #     self.ball_detections_df = new_df
-        # elif decision == "approve":
-        #     print("✅ Reviewer approved.")
+        if decision is None:
+            print("⌛ No review response received. Continuing normal flow.")
+        elif decision == "reject_with_annotation":
+            print(f"New Ball detections: {new_df}")
+            print("❌ Reviewer rejected.")
+            self.ball_detections_df = new_df
+        elif decision == "approve":
+            print("✅ Reviewer approved.")
         return
 
     @handle_exception_and_logging
@@ -3601,6 +3600,7 @@ class LBWDetectionModel:
                 [x2b, y2b],  # Lower right of second box
                 [x1b, y2b],  # Lower left of second box
             ]
+            new_point = tuple(v - 2 for v in point)
         elif x2a < x2b:
             polygon_points = [
                 [x1a, y1a],  # Upper left of first box
@@ -3609,6 +3609,7 @@ class LBWDetectionModel:
                 [x1b, y2b],  # Lower left of second box
                 [x1a, y2a],  # Lower left of first box
             ]
+            new_point = tuple((point[0] + 2, point[1] - 2))  # Swap and adjust for perspective
         else:
             polygon_points = [
                 [x1a, y1a],  # Upper left of first box
@@ -3618,9 +3619,10 @@ class LBWDetectionModel:
                 [x1b, y2b],  # Lower left of second box
                 [x1a, y2a],  # Lower left of first box
             ]
-
+            new_point = point
+        
         polygon = np.array(polygon_points, np.int32).reshape((-1, 1, 2))
-        result = cv2.pointPolygonTest(polygon, point, False)
+        result = cv2.pointPolygonTest(polygon, new_point, False)
         return result
     
     @handle_exception_and_logging
@@ -3919,7 +3921,7 @@ class LBWDetectionModel:
                 else:
                     velocity_func = get_robust_velocity
                 extended_count = 0
-                for i in range(3):
+                for i in range(2):
                     next_frame = current_frame + 1
                     
                     # 🔥 USE FULL TRAJECTORY HISTORY for velocity

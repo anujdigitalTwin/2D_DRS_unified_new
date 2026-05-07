@@ -30,3 +30,4 @@ utils/LBWDetection_backup.py
 .ipynb_checkpoints/
 nohup.out
 old/*
+rsync_tracknet_retry*.log

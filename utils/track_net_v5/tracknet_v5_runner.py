@@ -76,7 +76,7 @@ def collect_data_tracknet_v5(self, draw_bboxes=False):
         output_key='image'
     )
     print("🚀 Running TrackNetV5 inference...")
-    frame_idx_counter = 1
+    frame_idx_counter = 0
     iteration_count = 1
 
     total_inference_time = 0.0

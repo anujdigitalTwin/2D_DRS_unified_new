@@ -248,7 +248,7 @@ def generate_trajectory_video_to_memory(video_path, stump_img_path, result, deci
         if not ret:
             break
 
-        if frame_index == impact_frame - 1:
+        if frame_index == impact_frame:
             freeze_frame = frame.copy()
             put_ball(freeze_frame, px, py)
 

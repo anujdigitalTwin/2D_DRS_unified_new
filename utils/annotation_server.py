@@ -692,7 +692,7 @@ def submit_annotations(payload: dict = Body(...)):
             raise ValueError("No valid annotations found (all frames have cx or cy == -1)")
         
         # Ensure proper types and column order
-        df_filtered["frame"] = df_filtered["frame"].astype(int)
+        df_filtered["frame"] = df_filtered["frame"].astype(int) - 1 # Convert to 0-based index
         df_filtered["cx"] = df_filtered["cx"].astype(float)
         df_filtered["cy"] = df_filtered["cy"].astype(float)
         df_filtered["method"] = df_filtered["method"].astype(str)
