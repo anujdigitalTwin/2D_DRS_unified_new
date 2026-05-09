@@ -1357,7 +1357,7 @@ def detect_pitch_and_impact(
                             #     impact_idx = candidates[-1] - 1
                             # else:
                             impact_idx = candidates[-1] - 1
-                            if np.sqrt((cy[impact_idx] - cy[candidates[-1]])**2 + (cx[impact_idx] - cx[candidates[-1]])**2) < 30:
+                            if np.sqrt((cy[impact_idx] - cy[candidates[-1]])**2 + (cx[impact_idx] - cx[candidates[-1]])**2) < 50:
                                  impact_idx = candidates[-1]
                             
                             print("Impact Index", impact_idx)
