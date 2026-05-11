@@ -26,7 +26,7 @@ from ultralytics import YOLO
 from utils.drs_review_server import router as review_server_router
 
 # Service-to-service Auth Server integration (OAuth client credentials)
-from service_auth.integrations.fastapi import install_auth, get_auth_server_client
+from service_auth.integrations.fastapi import get_auth_server_client, build_auth_components, close_auth_components
 from service_auth import AuthServerRequestError, ServiceTokenAcquisitionError
 
 # Annotation components
@@ -56,6 +56,11 @@ DETECTION_MODEL = os.getenv("MODEL_VERSION", "yolo")  # or "tracknet_v4_modified
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Auth
+    auth = await build_auth_components()
+    app.state.auth_components = auth
+
+    # TrackNet models
     if DETECTION_MODEL == "v4_modified":
         print("🚀 Loading TrackNetV4 model...")
         app.state.tracknet_model = pre_load_model()
@@ -64,13 +69,15 @@ async def lifespan(app: FastAPI):
     elif DETECTION_MODEL == "v4_modified_onnx":
         print("🚀 Loading TrackNetV4 ONNX model...")
         app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = pre_load_model_onnx()
-        app.state.tracknet_model = None  # Set to None since we're using ONNX session instead
+        app.state.tracknet_model = None
         print("✅ TrackNetV4 ONNX model ready")
     else:
         app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
+
     yield
 
     print("🧹 Shutdown cleanup")
+    await close_auth_components(auth)
     app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
 
 
@@ -85,7 +92,6 @@ app = FastAPI(title="Stump Detection API", version="1.0.0", lifespan=lifespan)
 # CORS middleware for annotation tool
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-install_auth(app)
 app.include_router(review_server_router, prefix="/review_server", tags=["review_server"])
 app.include_router(annotation_server_router, prefix="/annotation_server", tags=["annotation_server"])
 
