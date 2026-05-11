@@ -44,6 +44,10 @@ def upload_uuid_dir(uuid_dir: str) -> str:
     Returns:
         The B2 object key the zip was uploaded to.
     """
+    missing = [v for v in ("B2_KEY_ID", "B2_APPLICATION_KEY", "B2_BUCKET_NAME", "B2_REGION") if not os.getenv(v)]
+    if missing:
+        raise EnvironmentError(f"[B2] Missing required environment variables: {', '.join(missing)}")
+
     uuid_name = Path(uuid_dir).name
     zip_path = uuid_dir.rstrip("/\\") + ".zip"
     object_key = f"{_B2_PREFIX}/{uuid_name}.zip"
