@@ -83,7 +83,7 @@ app = FastAPI(title="Stump Detection API", version="1.0.0", lifespan=lifespan)
 # CORS middleware for annotation tool
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-install_auth(app)
+# install_auth(app)
 app.include_router(review_server_router, prefix="/review_server", tags=["review_server"])
 app.include_router(annotation_server_router, prefix="/annotation_server", tags=["annotation_server"])
 
