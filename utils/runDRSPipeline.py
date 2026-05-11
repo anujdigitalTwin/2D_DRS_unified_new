@@ -197,19 +197,15 @@ def drs_pipeline(
     output_name=None
 ):
 
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-    ROOT_DIR = os.path.dirname(BASE_DIR)
+    if output_dir is None:
+        BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+        ROOT_DIR = os.path.dirname(BASE_DIR)
+        OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+        output_dir = os.path.join(OUTPUT_DIR, f"{timestamp}_{model_version}")
 
-    # ✅ DEFINE OUTPUT_DIR FIRST
-    OUTPUT_DIR = os.path.join(ROOT_DIR, "output")
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-
-    # ✅ NOW create run-specific folder
-
-    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    folder_name = f"{timestamp}_{model_version}"
-
-    output_dir = os.path.join(OUTPUT_DIR, folder_name)
+    output_dir = os.path.join(output_dir, model_version)
     os.makedirs(output_dir, exist_ok=True)
 
     print("📂 Output directory:", output_dir)
@@ -292,6 +288,7 @@ def run_drs_pipeline(
     batsman_side: bool = True,
     umpiresCall: int = 0,
     # reviewer: int = None,
+    output_dir: str = None,
     return_all: bool = False,
     model_loaded = None,
     onnx_session=None,
@@ -347,6 +344,7 @@ def run_drs_pipeline(
                 batsman_side=batsman_side,
                 umpiresCall=umpiresCall,
                 # reviewer=reviewer,
+                output_dir=output_dir,
                 model_version=model_version,
                 model_loaded = model_loaded,
                 session=onnx_session,
@@ -395,6 +393,7 @@ def run_drs_pipeline(
                     batsman_side=batsman_side,
                     umpiresCall=umpiresCall,
                     # reviewer=reviewer,
+                    output_dir=output_dir,
                     model_version=model_version
                 )
 

@@ -1,3 +1,4 @@
+boto3
 fastapi
 uvicorn[standard]
 ultralytics
@@ -26,3 +27,4 @@ tensorboard
 calflops
 transformers
 onnxruntime-gpu
+uuid

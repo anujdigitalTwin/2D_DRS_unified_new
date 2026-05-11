@@ -1,6 +1,7 @@
 import io
 import os
 import json
+import uuid
 import base64
 import tempfile
 import threading
@@ -18,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import traceback
 #######################
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends, WebSocket, Body
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends, WebSocket, Body, BackgroundTasks
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
@@ -35,6 +36,7 @@ from ultralytics import YOLO
 from utils.drs_review_server import router as review_server_router
 from utils.annotation_server import router as annotation_server_router
 from utils.annotation_server_state import annotation_state
+from utils.upload_backblaze import upload_uuid_dir
 from utils.track_net_v4_modified.tracknet_collect_v4 import pre_load_model
 from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import pre_load_model_onnx
 
@@ -455,7 +457,8 @@ async def balltracking(
     replay: UploadFile = File(..., description="Replay video file"),
     stump: UploadFile = File(..., description="Stump detection result image (PNG/JPG)"),
     meta: str = Form(..., description="JSON metadata with batsmen_orientation, umpire_call"),# reviewer"),
-    request: Request = None
+    request: Request = None,
+    background_tasks: BackgroundTasks = None,
 ):
     # Parse and validate metadata JSON
     try:
@@ -467,9 +470,10 @@ async def balltracking(
     session = request.app.state.tracknet_onnx_session
     input_name = request.app.state.tracknet_onnx_input_shape
     output_name = request.app.state.tracknet_onnx_output_shape
-    # Prepare destination folder
+    # Prepare destination folder — one UUID directory holds all inputs and outputs
+    request_id = str(uuid.uuid4())
     _ensure_dir(BALLTRACK_DIR)
-    batch_dir = _ensure_dir(os.path.join(BALLTRACK_DIR, _timestamp()))
+    batch_dir = _ensure_dir(os.path.join(BALLTRACK_DIR, request_id))
     # Construct filenames, preserving original extensions when possible
     replay_ext = os.path.splitext(replay.filename or "")[1] or ".mp4"
     stump_ext  = os.path.splitext(stump.filename or "")[1] or ".png"
@@ -509,6 +513,7 @@ async def balltracking(
             batsman_side=batsman_side,
             umpiresCall=umpiresCall,
             # reviewer= reviewer
+            output_dir=batch_dir,
             model_loaded=tracknet_model,
             onnx_session=session,
             onnx_input_name=input_name,
@@ -525,6 +530,9 @@ async def balltracking(
     if not os.path.exists(output_video_path):
         raise HTTPException(status_code=500, detail=f"Output video not found at: {output_video_path}")
 
+    # Schedule zip + upload to Backblaze B2 after response is sent
+    background_tasks.add_task(upload_uuid_dir, batch_dir)
+
     # Prepare JSON metadata to include in response headers
     response_metadata = {
         "ok": True,
@@ -535,7 +543,7 @@ async def balltracking(
             "meta_json": meta_name,
         },
         "meta": meta_obj.dict(),
-        "output_video": output_video_path
+        "output_video": output_video_path,
     }
 
     # Return video file with JSON metadata in headers
@@ -543,6 +551,7 @@ async def balltracking(
         path=output_video_path,
         media_type="video/mp4",
         filename=os.path.basename(output_video_path),
+        background=background_tasks,
         headers={
             "X-Response-Metadata": json.dumps(response_metadata),
             "X-Review-Lapse-Flag": str(review_lapse_flag).lower(),
