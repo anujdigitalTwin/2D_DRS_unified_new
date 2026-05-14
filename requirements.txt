@@ -6,8 +6,6 @@ opencv-python-headless
 numpy
 python-multipart
 python-dotenv
-torch
-numpy
 pandas
 scipy
 moviepy==1.0.3
@@ -18,7 +16,7 @@ parse
 tensorflow
 statsmodels
 keras
-onnxruntime
+onnxruntime-gpu==1.22.0
 scikit-learn
 filterpy
 faster-coco-eval>=1.6.5
@@ -26,6 +24,4 @@ PyYAML
 tensorboard
 calflops
 transformers
-onnxruntime-gpu
 uuid
-boto3

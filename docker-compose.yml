@@ -1,0 +1,21 @@
+services:
+  drs-api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    volumes:
+      - ./AI_models:/app/AI_models:ro
+      - ./data:/app/data
+      - temp_uploads:/app/temp_uploads
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  temp_uploads:
