@@ -1,6 +1,6 @@
 import os
 import cv2
-from dotenv import load_dotenv
+from dotenv import load_dotenv, find_dotenv
 from utils.LBWDetection import LBWDetectionModel
 from utils.analyze_duplicates import remove_duplicate_frames
 from utils.trim_video_from_frame import trim_video_from_frame
@@ -32,6 +32,7 @@ def handle_exception_and_logging(func):
             raise
     return wrapper
 
+print(find_dotenv())
 load_dotenv()
 trim_check = True
 USE_DRS_NEW = os.getenv("USE_DRS_NEW", "Drs_main")

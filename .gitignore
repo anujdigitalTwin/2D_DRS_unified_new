@@ -28,8 +28,9 @@ view_results_og.py
 utils/LBWDetection_backup.py
 .env
 .ipynb_checkpoints/
-nohup.out
+*nohup.out*
 old/*
 rsync_tracknet_retry*.log
 cuda-keyring_1.1-1_all.deb*
 1
+test.py*

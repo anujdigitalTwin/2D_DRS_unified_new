@@ -25,6 +25,7 @@ from utils.track_net_v3.track_net_v3 import collect_data_tracknet_v3
 from utils.track_net_v4.tracknet_collect_v4 import collect_data_tracknet_v4
 from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_tracknet_v4_modified
 from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import collect_data_tracknet_v4_modified_onnx
+from utils.track_net_v4_modified_openvino.tracknet_collect_v4 import collect_data_tracknet_v4_modified_openvino
 from utils.track_net_v5.tracknet_v5_runner import collect_data_tracknet_v5
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
@@ -2152,6 +2153,10 @@ class LBWDetectionModel:
         elif self.MODEL == "v4_modified_onnx":
             print("🔁 Using Run TrackNet v4 modified ONNX pipeline")
             collect_data_tracknet_v4_modified_onnx(self, session=session, input_name=input_name, output_name=output_name)
+        elif self.MODEL == "v4_modified_openvino":
+            print("🔁 Using Run TrackNet v4 modified OpenVINO pipeline")
+            collect_data_tracknet_v4_modified_openvino(self, session=session)#, input_name=input_name, output_name=output_name)
+
         elif self.MODEL == "v5":
             print("🔁 Using Run TrackNet v5 pipeline")
             collect_data_tracknet_v5(self, draw_bboxes)
