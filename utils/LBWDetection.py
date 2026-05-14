@@ -27,6 +27,7 @@ from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_trackne
 from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import collect_data_tracknet_v4_modified_onnx
 from utils.track_net_v4_modified_openvino.tracknet_collect_v4 import collect_data_tracknet_v4_modified_openvino
 from utils.track_net_v5.tracknet_v5_runner import collect_data_tracknet_v5
+from utils.track_net_v5_openvino.tracknet_v5_runner import collect_data_tracknet_v5_openvino
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
 from utils.masker import extract_masked_region_video_and_image
@@ -2156,10 +2157,12 @@ class LBWDetectionModel:
         elif self.MODEL == "v4_modified_openvino":
             print("🔁 Using Run TrackNet v4 modified OpenVINO pipeline")
             collect_data_tracknet_v4_modified_openvino(self, session=session)#, input_name=input_name, output_name=output_name)
-
         elif self.MODEL == "v5":
             print("🔁 Using Run TrackNet v5 pipeline")
             collect_data_tracknet_v5(self, draw_bboxes)
+        elif self.MODEL == "v5_openvino":
+            print("🔁 Using Run TrackNet v5 OpenVINO pipeline")
+            collect_data_tracknet_v5_openvino(self, draw_bboxes)
         elif self.MODEL == "yolo":
             print("🔁 Using YOLO  pipeline")
             collect_data_yolo(self, draw_bboxes)

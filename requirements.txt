@@ -26,3 +26,4 @@ tensorboard
 calflops
 transformers
 onnxruntime-gpu
+openvino=2025.4.1

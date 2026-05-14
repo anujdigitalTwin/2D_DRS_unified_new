@@ -73,11 +73,11 @@ async def lifespan(app: FastAPI):
         app.state.tracknet_model = None  # Set to None since we're using OpenVINO session instead
         print("✅ TrackNetV4 OpenVINO model ready")
     else:
-        app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
+        app.state.tracknet_model, app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
     yield
 
     print("🧹 Shutdown cleanup")
-    app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
+    app.state.tracknet_model, app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
 
 
 
