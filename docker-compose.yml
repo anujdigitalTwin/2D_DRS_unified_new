@@ -2,7 +2,7 @@ services:
   drs-api:
     build: .
     ports:
-      - "8000:8000"
+      - "8001:8001"
     env_file: .env
     volumes:
       - ./AI_models:/app/AI_models:ro
@@ -14,7 +14,7 @@ services:
           devices:
             - driver: nvidia
               count: 1
-              capabilities: [gpu]
+              capabilities: [ gpu ]
     restart: unless-stopped
 
 volumes:

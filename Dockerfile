@@ -25,6 +25,6 @@ COPY . .
 
 RUN mkdir -p temp_uploads data
 
-EXPOSE 8000
+EXPOSE 8001
 
-CMD ["uvicorn", "drs_api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "drs_api:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]
