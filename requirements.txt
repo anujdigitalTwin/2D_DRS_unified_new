@@ -1,3 +1,4 @@
+boto3
 fastapi
 uvicorn[standard]
 ultralytics
@@ -5,8 +6,6 @@ opencv-python-headless
 numpy
 python-multipart
 python-dotenv
-torch
-numpy
 pandas
 scipy
 moviepy==1.0.3
@@ -17,7 +16,7 @@ parse
 tensorflow
 statsmodels
 keras
-onnxruntime
+onnxruntime-gpu==1.22.0
 scikit-learn
 filterpy
 faster-coco-eval>=1.6.5
@@ -25,5 +24,6 @@ PyYAML
 tensorboard
 calflops
 transformers
+uuid
 onnxruntime-gpu
 openvino=2025.4.1

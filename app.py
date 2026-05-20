@@ -1,6 +1,7 @@
 import io
 import os
 import json
+import uuid
 import base64
 import tempfile
 import threading
@@ -18,14 +19,14 @@ from fastapi.middleware.cors import CORSMiddleware
 import traceback
 #######################
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends, WebSocket, Body
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Depends, WebSocket, Body, BackgroundTasks
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
 from utils.drs_review_server import router as review_server_router
 
 # Service-to-service Auth Server integration (OAuth client credentials)
-from service_auth.integrations.fastapi import install_auth, get_auth_server_client
+from service_auth.integrations.fastapi import get_auth_server_client, build_auth_components, close_auth_components
 from service_auth import AuthServerRequestError, ServiceTokenAcquisitionError
 
 # Annotation components
@@ -35,6 +36,7 @@ from ultralytics import YOLO
 from utils.drs_review_server import router as review_server_router
 from utils.annotation_server import router as annotation_server_router
 from utils.annotation_server_state import annotation_state
+from utils.upload_backblaze import upload_uuid_dir
 from utils.track_net_v4_modified.tracknet_collect_v4 import pre_load_model
 from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import pre_load_model_onnx
 from utils.track_net_v4_modified_openvino.tracknet_collect_v4 import pre_load_model_openvino
@@ -56,6 +58,11 @@ DETECTION_MODEL = os.getenv("MODEL_VERSION", "yolo")  # or "tracknet_v4_modified
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Auth
+    auth = await build_auth_components()
+    app.state.auth_components = auth
+
+    # TrackNet models
     if DETECTION_MODEL == "v4_modified":
         print("🚀 Loading TrackNetV4 model...")
         app.state.tracknet_model = pre_load_model()
@@ -79,7 +86,7 @@ async def lifespan(app: FastAPI):
     print("🧹 Shutdown cleanup")
     app.state.tracknet_model, app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
 
-
+    await close_auth_components(auth)
 
 
 # Load once at startup
@@ -90,8 +97,6 @@ app = FastAPI(title="Stump Detection API", version="1.0.0", lifespan=lifespan)
 
 # CORS middleware for annotation tool
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
-
-# install_auth(app)
 app.include_router(review_server_router, prefix="/review_server", tags=["review_server"])
 app.include_router(annotation_server_router, prefix="/annotation_server", tags=["annotation_server"])
 
@@ -463,7 +468,8 @@ async def balltracking(
     replay: UploadFile = File(..., description="Replay video file"),
     stump: UploadFile = File(..., description="Stump detection result image (PNG/JPG)"),
     meta: str = Form(..., description="JSON metadata with batsmen_orientation, umpire_call"),# reviewer"),
-    request: Request = None
+    request: Request = None,
+    background_tasks: BackgroundTasks = None,
 ):
     # Parse and validate metadata JSON
     try:
@@ -475,9 +481,10 @@ async def balltracking(
     session = request.app.state.tracknet_session
     input_name = request.app.state.tracknet_onnx_input_shape
     output_name = request.app.state.tracknet_onnx_output_shape
-    # Prepare destination folder
+    # Prepare destination folder — one UUID directory holds all inputs and outputs
+    request_id = str(uuid.uuid4())
     _ensure_dir(BALLTRACK_DIR)
-    batch_dir = _ensure_dir(os.path.join(BALLTRACK_DIR, _timestamp()))
+    batch_dir = _ensure_dir(os.path.join(BALLTRACK_DIR, request_id))
     # Construct filenames, preserving original extensions when possible
     replay_ext = os.path.splitext(replay.filename or "")[1] or ".mp4"
     stump_ext  = os.path.splitext(stump.filename or "")[1] or ".png"
@@ -517,6 +524,7 @@ async def balltracking(
             batsman_side=batsman_side,
             umpiresCall=umpiresCall,
             # reviewer= reviewer
+            output_dir=batch_dir,
             model_loaded=tracknet_model,
             onnx_session=session,
             onnx_input_name=input_name,
@@ -533,6 +541,9 @@ async def balltracking(
     if not os.path.exists(output_video_path):
         raise HTTPException(status_code=500, detail=f"Output video not found at: {output_video_path}")
 
+    # Schedule zip + upload to Backblaze B2 after response is sent
+    background_tasks.add_task(upload_uuid_dir, batch_dir)
+
     # Prepare JSON metadata to include in response headers
     response_metadata = {
         "ok": True,
@@ -543,7 +554,7 @@ async def balltracking(
             "meta_json": meta_name,
         },
         "meta": meta_obj.dict(),
-        "output_video": output_video_path
+        "output_video": output_video_path,
     }
 
     # Return video file with JSON metadata in headers
@@ -551,6 +562,7 @@ async def balltracking(
         path=output_video_path,
         media_type="video/mp4",
         filename=os.path.basename(output_video_path),
+        background=background_tasks,
         headers={
             "X-Response-Metadata": json.dumps(response_metadata),
             "X-Review-Lapse-Flag": str(review_lapse_flag).lower(),

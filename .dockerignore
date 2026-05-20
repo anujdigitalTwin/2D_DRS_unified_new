@@ -1,0 +1,13 @@
+.env
+.git
+.vscode
+.expo
+.claude
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+data/
+temp_uploads/
+AI_models/
+utils/not_needed/

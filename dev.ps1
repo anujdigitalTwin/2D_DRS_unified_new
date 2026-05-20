@@ -1,9 +1,9 @@
-# dev.ps1 - run with: .\dev.ps1 [-Gpu] [-Reload] [-Install] [-Port 8000] [-BindHost 0.0.0.0] [-PythonPath "C:\Python311\python.exe"]
+# dev.ps1 - run with: .\dev.ps1 [-Gpu] [-Reload] [-Install] [-Port 8001] [-BindHost 0.0.0.0] [-PythonPath "C:\Python311\python.exe"]
 param(
     [switch]$Gpu,
     [switch]$Reload,
     [switch]$Install,
-    [int]$Port = 8000,
+    [int]$Port = 8001,
     [string]$BindHost = "0.0.0.0",
     [string]$PythonPath
 )
