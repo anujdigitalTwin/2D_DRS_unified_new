@@ -395,72 +395,200 @@ def process_drs_decision(result, input_video_path, og_video_path, decision, outp
     # player_review = overlays["PlayerReview"]["image_index"] # Uncomment if using PlayerReview
 
     # print(overlays)
-    def decision(pitching, impact, hitting):
-        if pitching == 2:
-            return True
-        if pitching in [0, 1]:
-            if not impact:
-                if not hitting:
-                    return False
-        return True
     # def decision(pitching, impact, hitting, FULL_TOSS_FLAG=False):
-    #     """
-    #     True  -> OUT
-    #     False -> NOT OUT
-    #     """
-
-    #     # Skip pitching check on full toss
     #     if not FULL_TOSS_FLAG:
     #         if pitching == 2:        # outside leg
-    #             return False         # NOT OUT
+    #             return True         # NOT OUT
+    #     if pitching in [0, 1]:
+    #         if not impact:
+    #             if not hitting:
+    #                 return False
+    #     return True
+    def decision(pitching, impact, hitting, FULL_TOSS_FLAG=False):
 
-    #     # Impact check (always applies)
-    #     if impact == 1:              # outside
-    #         return False             # NOT OUT
+        # ------------------------------------------------
+        # FULL TOSS CASE
+        # ------------------------------------------------
+        if FULL_TOSS_FLAG:
 
-    #     if impact == 0:              # inline
-    #         if hitting == 0:         # wickets hitting
-    #             return True          # OUT
-    #         if hitting == 1:         # wickets missing
-    #             return False         # NOT OUT
+            # Umpire's call
+            if impact == 2:
+                return None
 
-    #     # Safety fallback
-    #     return False
+            # Impact inline
+            if impact == 0:
+
+                # Hitting umpire's call
+                if hitting == 2:
+                    return None   # OUT
+                
+                # Ball hitting wickets
+                if hitting == 0:
+                    return False   # OUT
+
+            return True   # NOT OUT
 
 
-    def review_status(final_decision_bool, umpire_index, impact):
+        # ------------------------------------------------
+        # NORMAL BALL
+        # ------------------------------------------------
+
+        # Outside leg
+        if pitching == 2:
+            return True   # NOT OUT
+
+        # Valid pitching
+        if pitching in [0, 1]:
+
+            # Umpire's call
+            if impact == 2:
+                return None
+
+            # Impact inline
+            if impact == 0:
+
+                
+                # Hitting umpire's call
+                if hitting == 2:
+                    return None  
+                
+                # Ball hitting wickets
+                if hitting == 0:
+                    return False   # OUT
+                
+        return True   # NOT OUT
+    
+
+    def review_status(final_decision_bool, umpire_index, impact, hitting):
+
         umpire_bool = True if umpire_index == 1 else False
-            # ✅ Check FIRST
-        if impact == 2:
+
+        # ✅ Umpire's call → review retained
+        if impact == 2 or hitting == 2:
+            print("Umpire's call → review retained regardless of final decision.")
             return ["review retained.png", False]
-        return ["review retained.png",False] if final_decision_bool != umpire_bool else ["review lost.png",True]
+
+        print(
+            f"Umpire call: {'NOT OUT' if umpire_bool else 'OUT'} | "
+            f"Final decision: {'NOT OUT' if final_decision_bool else 'OUT'}"
+        )
+
+        # Decision overturned
+        if final_decision_bool != umpire_bool:
+            return ["review retained.png", False]
+
+        # Umpire decision stands
+        return ["review lost.png", True]
+
+
+
+    # ---------------------------------------------------
+    # OFFSETS
+    # ---------------------------------------------------
 
     DECISION_OFFSET_FRAMES = 2
     REVIEW_OFFSET_FRAMES = 2
     Hitting_OFFSET_frame = 2
 
-    # final_decision_bool = decision(pitching, impact, hitting)
+
+
+    # ---------------------------------------------------
+    # STEP 1: FINAL DECISION LOGIC
+    # ---------------------------------------------------
+
+    if impact == 2 or hitting == 2:
+
+        # Umpire call → decision sticks with umpire
+        final_decision_bool = (umpire == 1)
+
+    else:
+
+        final_decision_bool = decision(
+            pitching,
+            impact,
+            hitting,
+            FULL_TOSS_FLAG
+        )
+
+
+
+    # ---------------------------------------------------
+    # STEP 2: DECISION IMAGE
+    # ---------------------------------------------------
+
+    final_decision_img = (
+        "DRS decision not out.png"
+        if final_decision_bool
+        else
+        "DRS decision out.png"
+    )
+
+
+
+    # ---------------------------------------------------
+    # STEP 3: REVIEW RESULT
+    # ---------------------------------------------------
+
+    review_result_img, review_lapse_flag = review_status(
+        final_decision_bool,
+        umpire,
+        impact,
+        hitting
+    )
+
+
+
+    # ---------------------------------------------------
+    # DEBUG PRINTS
+    # ---------------------------------------------------
+
+    print("Pitching:", pitching)
+    print("Impact:", impact)
+    print("Hitting:", hitting)
+    print("Full Toss:", FULL_TOSS_FLAG)
+
+    print("Final decision:", final_decision_bool)
+    print("Decision image:", final_decision_img)
+    print("Review image:", review_result_img)
+    print("Review lapse flag:", review_lapse_flag)
+
+
+
+    # def review_status(final_decision_bool, umpire_index, impact):
+    #     umpire_bool = True if umpire_index == 1 else False
+    #     # ✅ Check FIRST
+    #     if impact == 2:
+    #         print("Umpire's call on impact → review retained regardless of final decision.")
+    #         return ["review retained.png", False]
+    #     print(f"Umpire call: {'NOT OUT' if umpire_bool else 'OUT'} | Final decision: {'NOT OUT' if final_decision_bool else 'OUT'}")
+    #     return ["review retained.png",False] if final_decision_bool != umpire_bool else ["review lost.png",True]
+
+    # DECISION_OFFSET_FRAMES = 2
+    # REVIEW_OFFSET_FRAMES = 2
+    # Hitting_OFFSET_frame = 2
+
+    # # final_decision_bool = decision(pitching, impact, hitting)
+    # # final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
+    # # review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire, impact)
+
+    # # ✅ Step 1: Final decision logic
+    # if impact == 2:
+    #     # Umpire call → decision sticks with umpire
+    #     final_decision_bool = (umpire == 1)   # 1 = NOT OUT, 0 = OUT
+    # else:
+    #     final_decision_bool = decision(pitching, impact, hitting, FULL_TOSS_FLAG)
+
+
+    # # ✅ Step 2: Decision image
     # final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
+
+
+    # # ✅ Step 3: Review result
     # review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire, impact)
 
-        # ✅ Step 1: Final decision logic
-    if impact == 2:
-        # Umpire call → decision sticks with umpire
-        final_decision_bool = (umpire == 1)   # 1 = NOT OUT, 0 = OUT
-    else:
-        final_decision_bool = decision(pitching, impact, hitting)
 
 
-    # ✅ Step 2: Decision image
-    final_decision_img = "DRS decision not out.png" if final_decision_bool else "DRS decision out.png"
-
-
-    # ✅ Step 3: Review result
-    review_result_img, review_lapse_flag = review_status(final_decision_bool, umpire, impact)
-
-
-
-    print("Review lapse flag:", review_lapse_flag)
+    # print("Review lapse flag:", review_lapse_flag)
     # ------------------------------------------------------
 
     frame_w, frame_h = video.size

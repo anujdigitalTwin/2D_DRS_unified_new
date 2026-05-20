@@ -39,9 +39,11 @@ from utils.annotation_server_state import annotation_state
 from utils.upload_backblaze import upload_uuid_dir
 from utils.track_net_v4_modified.tracknet_collect_v4 import pre_load_model
 from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import pre_load_model_onnx
+from utils.track_net_v4_modified_openvino.tracknet_collect_v4 import pre_load_model_openvino
 
 # Load environment variables from .env
-from dotenv import load_dotenv
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
 load_dotenv()
 
 # ---- Minimal config ----
@@ -64,23 +66,27 @@ async def lifespan(app: FastAPI):
     if DETECTION_MODEL == "v4_modified":
         print("🚀 Loading TrackNetV4 model...")
         app.state.tracknet_model = pre_load_model()
-        app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None
+        app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape, app.state.tracknet_openvino_session = None, None, None, None
         print("✅ TrackNetV4 model ready")
     elif DETECTION_MODEL == "v4_modified_onnx":
         print("🚀 Loading TrackNetV4 ONNX model...")
-        app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = pre_load_model_onnx()
-        app.state.tracknet_model = None
+        app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = pre_load_model_onnx()
+        app.state.tracknet_model, app.state.tracknet_openvino_session = None, None  # Set to None since we're using ONNX session instead
         print("✅ TrackNetV4 ONNX model ready")
+    elif DETECTION_MODEL == "v4_modified_openvino":
+        print("🚀 Loading TrackNetV4 OpenVINO model...")
+        app.state.tracknet_session = pre_load_model_openvino()
+        app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None
+        app.state.tracknet_model = None  # Set to None since we're using OpenVINO session instead
+        print("✅ TrackNetV4 OpenVINO model ready")
     else:
-        app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
-
+        app.state.tracknet_model, app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
     yield
 
     print("🧹 Shutdown cleanup")
+    app.state.tracknet_model, app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
+
     await close_auth_components(auth)
-    app.state.tracknet_model, app.state.tracknet_onnx_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
-
-
 
 
 # Load once at startup
@@ -91,7 +97,6 @@ app = FastAPI(title="Stump Detection API", version="1.0.0", lifespan=lifespan)
 
 # CORS middleware for annotation tool
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
-
 app.include_router(review_server_router, prefix="/review_server", tags=["review_server"])
 app.include_router(annotation_server_router, prefix="/annotation_server", tags=["annotation_server"])
 
@@ -473,7 +478,7 @@ async def balltracking(
     except (json.JSONDecodeError, ValidationError) as e:
         raise HTTPException(status_code=400, detail=f"Invalid meta JSON: {str(e)}")
     tracknet_model = request.app.state.tracknet_model
-    session = request.app.state.tracknet_onnx_session
+    session = request.app.state.tracknet_session
     input_name = request.app.state.tracknet_onnx_input_shape
     output_name = request.app.state.tracknet_onnx_output_shape
     # Prepare destination folder — one UUID directory holds all inputs and outputs

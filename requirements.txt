@@ -25,3 +25,5 @@ tensorboard
 calflops
 transformers
 uuid
+onnxruntime-gpu
+openvino=2025.4.1
