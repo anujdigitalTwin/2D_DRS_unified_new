@@ -1,21 +1,50 @@
 services:
   drs-api:
     build: .
+
+    container_name: drs-api
+
+    restart: always
+
     ports:
-      - "8001:8001"
-    env_file: .env
+      - "127.0.0.1:8001:8000"
+
+    env_file:
+      - .env
+
     volumes:
       - ./AI_models:/app/AI_models:ro
       - ./data:/app/data
-      - temp_uploads:/app/temp_uploads
+      - ./temp_uploads:/app/temp_uploads
+
+    shm_size: "2gb"
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+    labels:
+      autoheal: "true"
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
               count: 1
-              capabilities: [ gpu ]
-    restart: unless-stopped
+              capabilities: [gpu]
 
-volumes:
-  temp_uploads:
+    networks:
+      - drs-network
+
+networks:
+  drs-network:
