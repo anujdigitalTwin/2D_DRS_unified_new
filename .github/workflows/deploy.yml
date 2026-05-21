@@ -1,0 +1,40 @@
+name: Deploy to E2E Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to deploy"
+        required: false
+        default: "main"
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.E2E_HOST }}
+          username: ${{ secrets.E2E_USER }}
+          key: ${{ secrets.E2E_SSH_KEY }}
+          port: ${{ secrets.E2E_PORT || 22 }}
+          script: |
+            set -e
+
+            cd ${{ secrets.E2E_APP_DIR }}
+
+            echo "--- Pulling latest code from ${{ github.event.inputs.branch }} ---"
+            git fetch origin
+            git checkout ${{ github.event.inputs.branch }}
+            git pull origin ${{ github.event.inputs.branch }}
+
+            echo "--- Rebuilding and restarting containers ---"
+            docker compose down
+            docker compose up -d --build
+
+            echo "--- Waiting for health check ---"
+            sleep 10
+            docker compose ps
