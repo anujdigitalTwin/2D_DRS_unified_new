@@ -27,3 +27,4 @@ calflops
 transformers
 uuid
 openvino==2025.4.1 ; platform_system=="Windows"
+openvino ; platform_system!="Windows"
