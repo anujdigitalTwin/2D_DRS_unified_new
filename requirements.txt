@@ -16,7 +16,8 @@ parse
 tensorflow
 statsmodels
 keras
-onnxruntime-gpu==1.22.0
+onnxruntime-gpu==1.22.0 ; platform_system != "Windows"
+onnxruntime==1.22.0 ; platform_system == "Windows"
 scikit-learn
 filterpy
 faster-coco-eval>=1.6.5
@@ -25,5 +26,4 @@ tensorboard
 calflops
 transformers
 uuid
-onnxruntime-gpu
-openvino==2025.4.1
+openvino==2025.4.1 ; platform_system=="Windows"

@@ -413,13 +413,75 @@ async def auth_server_health(auth_client=Depends(get_auth_server_client)):
 
 @app.post("/predict/image")
 async def predict_image(file: UploadFile = File(...)):
-    file_bytes = await file.read()
-    img_bgr = _decode_upload(file_bytes)
+    try:
+        file_bytes = await file.read()
 
-    r = _run_inference(img_bgr)[0]
-    annotated_bgr = r.plot()
-    jpeg_bytes = _encode_jpeg(annotated_bgr)
-    return StreamingResponse(io.BytesIO(jpeg_bytes), media_type="image/jpeg")
+        if not file_bytes:
+            raise HTTPException(
+                status_code=400,
+                detail="Empty file uploaded"
+            )
+
+        img_bgr = _decode_upload(file_bytes)
+
+        if img_bgr is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid image"
+            )
+
+        results = _run_inference(img_bgr)
+
+        if not results:
+            raise HTTPException(
+                status_code=500,
+                detail="Inference failed"
+            )
+
+        r = results[0]
+
+        num_detections = len(r.boxes)
+
+        if num_detections < 2:
+            raise HTTPException(
+                status_code=404,
+                detail="Insufficient detections (need at least 2 for stump detection, found {})".format(num_detections)
+            )
+
+        annotated_bgr = r.plot()
+
+        if annotated_bgr is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Annotation generation failed"
+            )
+
+        jpeg_bytes = _encode_jpeg(annotated_bgr)
+
+        return StreamingResponse(
+            io.BytesIO(jpeg_bytes),
+            media_type="image/jpeg"
+        )
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        # unexpected internal exception
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error: {str(e)}"
+        )
+
+# @app.post("/predict/image")
+# async def predict_image(file: UploadFile = File(...)):
+#     file_bytes = await file.read()
+#     img_bgr = _decode_upload(file_bytes)
+
+#     r = _run_inference(img_bgr)[0]
+#     annotated_bgr = r.plot()
+#     jpeg_bytes = _encode_jpeg(annotated_bgr)
+#     return StreamingResponse(io.BytesIO(jpeg_bytes), media_type="image/jpeg")
 
 @app.post("/predict/json", response_model=PredictResponse)
 async def predict_json(file: UploadFile = File(...), include_image: bool = False):
