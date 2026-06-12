@@ -35,7 +35,6 @@ def handle_exception_and_logging(func):
 print(find_dotenv())
 load_dotenv()
 trim_check = True
-print(f"🔧 DRS_MODEL_SELECTED = {USE_DRS_NEW}")
 from utils.Drs_main_new import (
     generate_trajectory_video_to_memory,
     process_drs_decision,
