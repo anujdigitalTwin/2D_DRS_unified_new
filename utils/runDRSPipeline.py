@@ -35,18 +35,11 @@ def handle_exception_and_logging(func):
 print(find_dotenv())
 load_dotenv()
 trim_check = True
-USE_DRS_NEW = os.getenv("USE_DRS_NEW", "Drs_main")
 print(f"🔧 DRS_MODEL_SELECTED = {USE_DRS_NEW}")
-if USE_DRS_NEW == "Drs_main_new":
-    from utils.Drs_main_new import (
-        generate_trajectory_video_to_memory,
-        process_drs_decision,
-    )
-else:
-    from utils.Drs_main import (
-        generate_trajectory_video_to_memory,
-        process_drs_decision,
-    )
+from utils.Drs_main_new import (
+    generate_trajectory_video_to_memory,
+    process_drs_decision,
+)
 from datetime import datetime
 # from utils.convert_to_720 import _convert_inputs_to_720p
 from contextlib import redirect_stdout, redirect_stderr
