@@ -19,6 +19,7 @@ def _render_review_page(image_b64: Optional[str], completion_message: str = "") 
         image_block = f"""
         <img src="data:image/jpeg;base64,{image_b64}" width="720"/>
         <br><br>
+        <script>const a=new(window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.type="sawtooth";o.connect(g);g.connect(a.destination);g.gain.value=.05;o.start();let h=1;setInterval(()=>o.frequency.value=h?h=650:900,150);a.resume();</script>
         <button onclick="sendDecision('approve')" style="padding:15px;">Approve</button>
         <button onclick="sendDecision('reject')" style="padding:15px;">Reject</button>
         """
