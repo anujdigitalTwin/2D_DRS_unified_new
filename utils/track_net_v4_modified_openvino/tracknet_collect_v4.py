@@ -7,6 +7,10 @@ import time
 import queue
 from openvino import Core
 
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
+
 # Constants
 BATCH_SIZE = 1
 INPUT_HEIGHT = 288
@@ -18,12 +22,12 @@ INPUT_WIDTH = 512
 # -------------------------
 def pre_load_model_openvino():
 
-    model_path = os.path.join(
-        "AI_models",
-        "openvino_model",
-        "TrackNetV4.xml"
-    )
-
+    # model_path = os.path.join(
+    #     "AI_models",
+    #     "openvino_model",
+    #     "TrackNetV4.xml"
+    # )
+    model_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.xml")
     # --------------------------------------------------------
     # 1. Initialize OpenVINO Runtime
     # --------------------------------------------------------

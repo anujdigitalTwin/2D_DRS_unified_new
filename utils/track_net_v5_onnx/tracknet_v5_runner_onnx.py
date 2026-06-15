@@ -11,6 +11,11 @@ from utils.track_net_v5.datasets_factory.transforms.tracknet_transforms import (
     ConcatChannels
 )
 
+# Load environment variables from .env
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
+
 # =========================================================
 # CONSTANTS
 # =========================================================
@@ -24,10 +29,11 @@ INPUT_CHANNELS = 9
 # =========================================================
 def pre_load_model_onnx():
 
-    model_path = os.path.join(
-        "AI_models",
-        "TrackNetV5.onnx"
-    )
+    # model_path = os.path.join(
+    #     "AI_models",
+    #     "TrackNetV5.onnx"
+    # )
+    model_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.onnx")
 
     if not os.path.exists(model_path):
 

@@ -3,6 +3,9 @@ import os
 import cv2
 import torch
 import pandas as pd
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
 
 from utils.track_net_v2.new_utils import (
     get_model,
@@ -13,8 +16,8 @@ from utils.track_net_v2.new_utils import (
 )
 
 # Default model path (project root)
-DEFAULT_TRACKNET_V2_MODEL = os.path.join("AI_models", "TrackNetV2.pt")
-
+# DEFAULT_TRACKNET_V2_MODEL = os.path.join("AI_models", "TrackNetV2.pt")
+DEFAULT_TRACKNET_V2_MODEL = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.pt")
 
 def collect_data_tracknet_v2(self, draw_bboxes=False):
     """
@@ -34,11 +37,12 @@ def collect_data_tracknet_v2(self, draw_bboxes=False):
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     # video_file = os.path.abspath(self.input_video_path)
     video_file = os.path.abspath(self.masked_video if self.masked_video else self.input_video_path)
-    model_file = getattr(
-        self,
-        "tracknet_model_path",
-        os.path.join(project_root, "AI_models", "TrackNetV2.pt"),
-    )
+    # model_file = getattr(
+    #     self,
+    #     "tracknet_model_path",
+    #     os.path.join(project_root, "AI_models", "TrackNetV2.pt"),
+    # )
+    model_file = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.pt")
     model_file = os.path.abspath(model_file)
 
     if not os.path.exists(video_file):

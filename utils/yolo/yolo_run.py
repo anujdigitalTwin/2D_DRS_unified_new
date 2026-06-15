@@ -2,9 +2,12 @@ import cv2
 import pandas as pd
 import os
 from ultralytics import YOLO
-            
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
 def collect_data_yolo(self, draw_bboxes=False):
-    yolo_model_path = os.path.join("AI_models", "ball_segmentation.pt")
+    # yolo_model_path = os.path.join("AI_models", "ball_segmentation.pt")
+    yolo_model_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.pt")
     ball_detection_model = YOLO(yolo_model_path).to(self.device)
     print("Ball detection Model is:", ball_detection_model.info())
     cap = cv2.VideoCapture(self.masked_video if self.masked_video else self.input_video_path)

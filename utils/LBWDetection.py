@@ -27,6 +27,7 @@ from utils.track_net_v4_modified.tracknet_collect_v4 import collect_data_trackne
 from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import collect_data_tracknet_v4_modified_onnx
 from utils.track_net_v4_modified_openvino.tracknet_collect_v4 import collect_data_tracknet_v4_modified_openvino
 from utils.track_net_v5.tracknet_v5_runner import collect_data_tracknet_v5
+from utils.track_net_v5_onnx.tracknet_v5_runner_onnx import collect_data_tracknet_v5_onnx
 from utils.track_net_v5_openvino.tracknet_v5_runner import collect_data_tracknet_v5_openvino
 from utils.yolo.yolo_run import collect_data_yolo
 from datetime import datetime
@@ -1650,7 +1651,8 @@ class LBWDetectionModel:
     @handle_exception_and_logging 
     def __init__(self):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        yolo_model_path_stump = os.path.join("AI_models", "stump_detection.pt")
+        # yolo_model_path_stump = os.path.join("AI_models", "stump_detection.pt")
+        yolo_model_path_stump = os.path.join(os.getenv("STUMP_DETECTION_MODEL_PATH", "AI_models/stump-detection"), "stump-detection.pt")
         print("➡ Using Stump Model:", yolo_model_path_stump)
         self.stump_detection_model = YOLO(yolo_model_path_stump).to(self.device)
         print("Stump detection Model is:", self.stump_detection_model.info())
@@ -2160,6 +2162,9 @@ class LBWDetectionModel:
         elif self.MODEL == "v5":
             print("🔁 Using Run TrackNet v5 pipeline")
             collect_data_tracknet_v5(self, draw_bboxes)
+        elif self.MODEL == "v5_onnx":
+            print("🔁 Using Run TrackNet v5 ONNX pipeline")
+            collect_data_tracknet_v5_onnx(self, session=session, input_name=input_name, output_name=output_name)
         elif self.MODEL == "v5_openvino":
             print("🔁 Using Run TrackNet v5 OpenVINO pipeline")
             collect_data_tracknet_v5_openvino(self, draw_bboxes)
@@ -3691,8 +3696,10 @@ class LBWDetectionModel:
             [x2, y1],  # Lower left of stump A
         ], np.int32).reshape((-1, 1, 2))
 
-
+        print(f"Checking point {point} against stump polygon with points: {polygon_points.reshape(-1,2).tolist()}")
+        point = (int(point[0]), int(point[1]))
         result = cv2.pointPolygonTest(polygon_points, point, False)
+        # result = False
         print(f"[HittingCheck] Ball at {point}, stump box={polygon_points.reshape(-1,2).tolist()}, result={result}")
 
 

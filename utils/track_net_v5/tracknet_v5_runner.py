@@ -39,7 +39,8 @@ def collect_data_tracknet_v5(self, draw_bboxes=False):
     # -----------------------------
     # Load model
     # -----------------------------
-    model_path = os.path.join("AI_models", "TrackNetV5.pth")
+    # model_path = os.path.join("AI_models", "TrackNetV5.pth")
+    model_path = os.path.join(os.getenv("BALL_TRACKING_MODELS", "AI_models/ball-tracking"), "ball-tracking.pth")
 
     MODEL_CONFIG = dict(
         type='TrackNetV5',

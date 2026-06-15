@@ -7,6 +7,10 @@ import time
 import queue
 import onnxruntime as ort
 
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
+
 # Constants
 BATCH_SIZE = 1
 INPUT_HEIGHT = 288
@@ -43,8 +47,10 @@ INPUT_WIDTH = 512
 
 #     return session, input_name, output_name
 def pre_load_model_onnx():
-    model_path = os.path.join("AI_models", "TrackNetV4.onnx")
-
+    # model_path = os.path.join("AI_models", "TrackNetV4.onnx")
+    model_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.onnx")
+    if not os.path.exists(model_path):
+        raise FileNotFoundError(f"ONNX model not found at: {model_path}")
     # ----------------------------
     # 1. Session optimization options
     # ----------------------------

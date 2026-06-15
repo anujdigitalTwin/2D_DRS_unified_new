@@ -198,7 +198,7 @@ def drs_pipeline(
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
         output_dir = os.path.join(OUTPUT_DIR, f"{timestamp}_{model_version}")
 
-    output_dir = os.path.join(output_dir, model_version)
+    # output_dir = os.path.join(output_dir, model_version)
     os.makedirs(output_dir, exist_ok=True)
 
     print("📂 Output directory:", output_dir)

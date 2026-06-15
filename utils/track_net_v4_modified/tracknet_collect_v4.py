@@ -21,6 +21,10 @@ from utils.track_net_v4_modified.models.TrackNetV4 import MotionPromptLayer, Fus
 from utils.track_net_v4_modified.constants import HEIGHT, WIDTH
 from utils.track_net_v4_modified.util import custom_loss
 
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
+
 # Constants
 BATCH_SIZE = 1
 INPUT_HEIGHT = 288
@@ -142,7 +146,10 @@ def pre_load_model():
     Returns:
         model: Loaded Keras model ready for inference.
     """
-    model_weights_path = os.path.join("AI_models", "TrackNetV4.keras")
+    # model_weights_path = os.path.join("AI_models", "TrackNetV4.keras")
+    model_weights_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.keras")
+    if not os.path.exists(model_weights_path):
+        raise FileNotFoundError(f"Model weights not found at: {model_weights_path}")
     model = load_model(
         model_weights_path, 
         custom_objects={

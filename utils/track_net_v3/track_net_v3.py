@@ -8,7 +8,9 @@ import os
 import pandas as pd
 import torch
 import numpy as np
-
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
 
 def collect_data_tracknet_v3(model, draw_bboxes=False):
     """
@@ -26,8 +28,10 @@ def collect_data_tracknet_v3(model, draw_bboxes=False):
     HEATMAP_VIS_TH = 0.01  # threshold for heatmap visibility
 
     # TRACKNET_V3_SCRIPT = os.path.join("utils", "track_net_v3", "Tracknetv3.py")
-    TRACKNET_MODEL = os.path.join("AI_models", "TrackNet_best.pt")
-    TRACKNET_MODEL_inpaint = os.path.join("AI_models", "InpaintNet_best.pt")
+    # TRACKNET_MODEL = os.path.join("AI_models", "TrackNet_best.pt")
+    # TRACKNET_MODEL_inpaint = os.path.join("AI_models", "InpaintNet_best.pt")
+    TRACKNET_MODEL = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.pt")
+    TRACKNET_MODEL_inpaint = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "inpaint-tracking.pt")
     # os.makedirs(OUTPUT_DIR, exist_ok=True)
     # video_file = os.path.abspath(self.input_video_path)
     video_base = os.path.splitext(os.path.basename(model.input_video_path))[0]

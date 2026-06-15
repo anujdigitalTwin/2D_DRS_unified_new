@@ -8,7 +8,10 @@ def collect_data_tracknet_v5_openvino(self, draw_bboxes=False):
     from openvino import Core
 
     from utils.track_net_v5_openvino.datasets_factory.transforms.tracknet_transforms import Resize, ConcatChannels
-
+    # Load environment variables from .env
+    from dotenv import load_dotenv,find_dotenv
+    print("Looking for .env file at:", find_dotenv())
+    load_dotenv()
     def _heatmap_to_coords(heatmap: np.ndarray, threshold: int = 127):
         if heatmap.dtype != np.uint8:
             heatmap = heatmap.astype(np.uint8)
@@ -55,11 +58,12 @@ def collect_data_tracknet_v5_openvino(self, draw_bboxes=False):
     # model.load_state_dict(state_dict)
     # model.to(device).eval()
 
-    model_path = os.path.join(
-        "AI_models",
-        "openvino_model",
-        "TrackNetV5.xml"
-    )
+    # model_path = os.path.join(
+    #     "AI_models",
+    #     "openvino_model",
+    #     "TrackNetV5.xml"
+    # )
+    model_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.xml")
     weights_path = model_path.replace(".xml", ".bin")
 
     if not os.path.isfile(model_path):

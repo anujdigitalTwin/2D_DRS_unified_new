@@ -2,7 +2,7 @@ import os
 import cv2
 import pandas as pd
 from collections import deque
-# from keras.models import load_model
+from keras.models import load_model
 from utils.track_net_v4.ReshapeMotionInput import ReshapeMotionInput
 from utils.track_net_v4.TransposeLayer import TransposeLayer
 from utils.track_net_v4.TrackNetV4 import MotionPromptLayer, FusionLayerTypeA, FusionLayerTypeB
@@ -12,6 +12,9 @@ from utils.track_net_v4.trackne_pipeline_v4 import (
     INPUT_WIDTH,
     INPUT_HEIGHT
 )
+from dotenv import load_dotenv,find_dotenv
+print("Looking for .env file at:", find_dotenv())
+load_dotenv()
 
 def collect_data_tracknet_v4(self, draw_bboxes=False):
     """
@@ -37,7 +40,8 @@ def collect_data_tracknet_v4(self, draw_bboxes=False):
     # --------------------------------------------------
     print("🔵 Loading TrackNet V4 model...")
 
-    tracknet_model_path = os.path.join("AI_models", "TrackNetV4.keras")
+    # tracknet_model_path = os.path.join("AI_models", "TrackNetV4.keras")
+    tracknet_model_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.keras")
     if not os.path.exists(tracknet_model_path):
         raise FileNotFoundError(
             "❌ TrackNet V4 model file missing: " + tracknet_model_path
