@@ -246,40 +246,6 @@ def resolve_model_file(model_dir: str, model_name: str) -> str:
 # Stage 5 — write .env
 # ---------------------------------------------------------------------------
 
-def detect_ball_tracking_model_version(ball_dir: str) -> str:
-    """
-    Inspect the ball-tracking model directory and return the MODEL_VERSION
-    string that app.py expects.  The cloud config value cannot be trusted
-    because it reflects the cloud-side model name, not the on-disk format.
-
-    Mapping (by file extensions present in the directory):
-      .xml + .bin  → v4_modified_openvino  (OpenVINO IR)
-      .onnx        → v4_modified_onnx
-      .keras / .h5 → v4_modified
-      .pt          → yolo  (default YOLO/PyTorch path)
-    """
-    p = pathlib.Path(ball_dir)
-    suffixes = {
-        f.suffix.lower()
-        for f in p.iterdir()
-        if f.is_file() and f.name not in METADATA_FILES
-    }
-
-    if ".xml" in suffixes and ".bin" in suffixes:
-        version = "v4_modified_openvino"
-    elif ".onnx" in suffixes:
-        version = "v4_modified_onnx"
-    elif ".keras" in suffixes or ".h5" in suffixes:
-        version = "v4_modified"
-    else:
-        version = "yolo"
-
-    log.info(
-        "Ball-tracking format detected: %s → MODEL_VERSION=%s",
-        sorted(suffixes), version,
-    )
-    return version
-
 
 def write_dotenv(
     drsengineconfig: dict,
@@ -305,10 +271,10 @@ def write_dotenv(
     # model directory.  The app appends the filename based on MODEL_VERSION.
     env["BALL_TRACKING_MODEL_PATH"] = ball_dir
 
-    # Override MODEL_VERSION based on what files are actually on disk.
-    # The cloud config value reflects the cloud-side model name and can't
-    # be trusted to match the on-disk format.
-    env["MODEL_VERSION"] = detect_ball_tracking_model_version(ball_dir)
+    # MODEL_VERSION is left as-is from drsengineconfig — the agent sets it
+    # to match the exact format of the model it downloaded (e.g. v5_openvino).
+    # Do not override it here; file-extension heuristics can't distinguish
+    # v4 from v5 OpenVINO (both use .xml + .bin).
 
     lines = []
     for key, value in env.items():
