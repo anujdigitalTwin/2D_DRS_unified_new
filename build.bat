@@ -44,6 +44,7 @@ python -m nuitka ^
     --nofollow-import-to=torch.distributed ^
     --nofollow-import-to=sympy ^
     ^
+    --include-module=app ^
     --include-package=utils ^
     --include-package=service_auth ^
     ^
