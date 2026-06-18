@@ -8,7 +8,7 @@ Responsibilities:
   3. Fetch runtime config from the agent (/config).
   4. Resolve the actual model-file paths inside each model directory.
   5. Write a .env file in the repo root with everything the DRS engine needs.
-  6. Hand off to uvicorn (os.execv — replaces this process, same PID group).
+  6. Start uvicorn in-process via uvicorn.run().
 """
 
 import os
@@ -16,6 +16,7 @@ import sys
 import time
 import json
 import logging
+import logging.handlers
 import pathlib
 import urllib.request
 import urllib.error
@@ -30,6 +31,24 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 log = logging.getLogger("start_drs")
+
+# File logging — directory is configurable via EDGEPLAY_LOG_DIR env var.
+_LOG_DIR = pathlib.Path(os.environ.get("EDGEPLAY_LOG_DIR", r"C:\ProgramData\EdgePlay\logs"))
+try:
+    _LOG_DIR.mkdir(parents=True, exist_ok=True)
+    _fh = logging.handlers.RotatingFileHandler(
+        _LOG_DIR / "inference.log",
+        maxBytes=10 * 1024 * 1024,
+        backupCount=5,
+        encoding="utf-8",
+    )
+    _fh.setFormatter(logging.Formatter(
+        "%(asctime)s | %(levelname)-8s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    ))
+    logging.getLogger().addHandler(_fh)
+except OSError as _exc:
+    log.warning("Could not set up file logging to %s: %s", _LOG_DIR, _exc)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -62,8 +81,6 @@ UVICORN_PORT    = "8000"
 UVICORN_APP     = "app:app"
 UVICORN_LOGCFG  = "log_config.yaml"
 
-# .env is placed in the same directory as this script (repo root),
-# which is where load_dotenv() will find it.
 REPO_ROOT = pathlib.Path(__file__).parent.resolve()
 DOTENV_PATH = REPO_ROOT / ".env"
 
@@ -287,8 +304,15 @@ def write_dotenv(
             lines.append(f"{key}={value}")
 
     dotenv_content = "\n".join(lines) + "\n"
-    DOTENV_PATH.write_text(dotenv_content, encoding="utf-8")
-    log.info("Wrote %d env vars to %s", len(env), DOTENV_PATH)
+    try:
+        DOTENV_PATH.write_text(dotenv_content, encoding="utf-8")
+        log.info("Wrote %d env vars to %s", len(env), DOTENV_PATH)
+    except OSError as exc:
+        log.warning("Could not write .env to %s: %s (continuing — vars set in process env)", DOTENV_PATH, exc)
+
+    # Export into the live process so app.py picks them up without re-reading a file.
+    os.environ.update(env)
+    log.info("Exported %d env vars to process environment.", len(env))
 
 
 # ---------------------------------------------------------------------------
@@ -296,37 +320,29 @@ def write_dotenv(
 # ---------------------------------------------------------------------------
 
 def launch_uvicorn() -> None:
-    # Locate the uvicorn executable in the same Python environment.
-    python_dir = pathlib.Path(sys.executable).parent
-    uvicorn_exe = python_dir / "uvicorn"
-    if sys.platform == "win32":
-        uvicorn_exe = python_dir / "uvicorn.exe"
-        if not uvicorn_exe.exists():
-            uvicorn_exe = python_dir / "Scripts" / "uvicorn.exe"
+    import uvicorn
 
-    if not uvicorn_exe.exists():
-        # Fall back to running as a module — always available if uvicorn is installed.
-        log.info("uvicorn executable not found at %s; running via 'python -m uvicorn'", uvicorn_exe)
-        argv = [
-            sys.executable, "-m", "uvicorn",
-            UVICORN_APP,
-            "--host", UVICORN_HOST,
-            "--port", UVICORN_PORT,
-            "--log-config", UVICORN_LOGCFG,
-        ]
-        os.chdir(REPO_ROOT)
-        os.execv(sys.executable, argv)
-    else:
-        argv = [
-            str(uvicorn_exe),
-            UVICORN_APP,
-            "--host", UVICORN_HOST,
-            "--port", UVICORN_PORT,
-            "--log-config", UVICORN_LOGCFG,
-        ]
-        log.info("Handing off to uvicorn: %s", " ".join(argv))
-        os.chdir(REPO_ROOT)
-        os.execv(str(uvicorn_exe), argv)
+    # Resolve the log-config path relative to the exe/script directory so it
+    # works whether the app is run from source or as a standalone executable.
+    log_cfg_path = str(REPO_ROOT / UVICORN_LOGCFG)
+    if not pathlib.Path(log_cfg_path).exists():
+        log.warning(
+            "Log config not found at %s; uvicorn will use default logging.", log_cfg_path
+        )
+        log_cfg_path = None
+
+    # Ensure relative-path lookups inside app.py resolve from the repo root.
+    os.chdir(REPO_ROOT)
+
+    log.info(
+        "Starting uvicorn: app=%s host=%s port=%s", UVICORN_APP, UVICORN_HOST, UVICORN_PORT
+    )
+    uvicorn.run(
+        UVICORN_APP,
+        host=UVICORN_HOST,
+        port=int(UVICORN_PORT),
+        log_config=log_cfg_path,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -365,7 +381,7 @@ def main() -> None:
         ball_dir=ball_dir,
     )
 
-    # 6. Launch uvicorn (replaces this process)
+    # 6. Launch uvicorn (blocks until server exits)
     launch_uvicorn()
 
 

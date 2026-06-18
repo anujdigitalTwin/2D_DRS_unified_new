@@ -12,6 +12,10 @@ formatters:
     fmt: "%(asctime)s | %(levelprefix)s | %(client_addr)s - \"%(request_line)s\" %(status_code)s"
     datefmt: "%Y-%m-%d %H:%M:%S"
 
+  plain:
+    format: "%(asctime)s | %(levelname)-8s | %(message)s"
+    datefmt: "%Y-%m-%d %H:%M:%S"
+
 handlers:
   default:
     class: logging.StreamHandler
@@ -21,15 +25,23 @@ handlers:
     class: logging.StreamHandler
     formatter: access
 
+  file:
+    class: logging.handlers.RotatingFileHandler
+    formatter: plain
+    filename: "C:\\ProgramData\\EdgePlay\\logs\\inference.log"
+    maxBytes: 10485760
+    backupCount: 5
+    encoding: utf-8
+
 loggers:
   uvicorn:
-    handlers: [default]
+    handlers: [default, file]
     level: INFO
 
   uvicorn.error:
     level: INFO
 
   uvicorn.access:
-    handlers: [access]
+    handlers: [access, file]
     level: INFO
     propagate: false
