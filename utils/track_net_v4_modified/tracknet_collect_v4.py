@@ -15,11 +15,6 @@ import pandas as pd
 import time
 import queue
 import argparse
-from tensorflow.keras.models import load_model
-import keras.backend as K
-from utils.track_net_v4_modified.models.TrackNetV4 import MotionPromptLayer, FusionLayerTypeA, FusionLayerTypeB
-from utils.track_net_v4_modified.constants import HEIGHT, WIDTH
-from utils.track_net_v4_modified.util import custom_loss
 
 from dotenv import load_dotenv,find_dotenv
 print("Looking for .env file at:", find_dotenv())
@@ -142,10 +137,16 @@ def post_process_predictions(self, predictions, frame1, frame2, frame3, frame_co
 def pre_load_model():
     """
     Loads the trained model with custom objects.
-    
+
     Returns:
         model: Loaded Keras model ready for inference.
     """
+    from tensorflow.keras.models import load_model
+    import keras.backend as K
+    from utils.track_net_v4_modified.models.TrackNetV4 import MotionPromptLayer, FusionLayerTypeA, FusionLayerTypeB
+    from utils.track_net_v4_modified.constants import HEIGHT, WIDTH
+    from utils.track_net_v4_modified.util import custom_loss
+
     # model_weights_path = os.path.join("AI_models", "TrackNetV4.keras")
     model_weights_path = os.path.join(os.getenv("BALL_TRACKING_MODEL_PATH", "AI_models/ball-tracking"), "ball-tracking.keras")
     if not os.path.exists(model_weights_path):

@@ -2,21 +2,21 @@ import os
 import cv2
 import pandas as pd
 from collections import deque
-from keras.models import load_model
-from utils.track_net_v4.ReshapeMotionInput import ReshapeMotionInput
-from utils.track_net_v4.TransposeLayer import TransposeLayer
-from utils.track_net_v4.TrackNetV4 import MotionPromptLayer, FusionLayerTypeA, FusionLayerTypeB
-from utils.track_net_v4.trackne_pipeline_v4 import (
-    run_model_inference,
-    post_process_predictions,
-    INPUT_WIDTH,
-    INPUT_HEIGHT
-)
-from dotenv import load_dotenv,find_dotenv
+from dotenv import load_dotenv, find_dotenv
 print("Looking for .env file at:", find_dotenv())
 load_dotenv()
 
 def collect_data_tracknet_v4(self, draw_bboxes=False):
+    from keras.models import load_model
+    from utils.track_net_v4.ReshapeMotionInput import ReshapeMotionInput
+    from utils.track_net_v4.TransposeLayer import TransposeLayer
+    from utils.track_net_v4.TrackNetV4 import MotionPromptLayer, FusionLayerTypeA, FusionLayerTypeB
+    from utils.track_net_v4.trackne_pipeline_v4 import (
+        run_model_inference,
+        post_process_predictions,
+        INPUT_WIDTH,
+        INPUT_HEIGHT
+    )
     """
     First pass: Collects all data (frames, positions, flags) without trajectory drawing.
     Assumes stumps are detected once.

@@ -41,8 +41,9 @@ python -m nuitka ^
     --enable-plugin=no-qt ^
     --nofollow-import-to=*.tests ^
     --nofollow-import-to=torch.testing ^
-    --nofollow-import-to=torch.distributed ^
     --nofollow-import-to=sympy ^
+    --nofollow-import-to=tensorflow ^
+    --nofollow-import-to=keras ^
     ^
     --include-module=app ^
     --include-package=utils ^
@@ -70,8 +71,6 @@ python -m nuitka ^
     --include-package=openvino ^
     --include-package=onnxruntime ^
     --include-package=torch ^
-    --include-package=tensorflow ^
-    --include-package=keras ^
     ^
     --include-package=boto3 ^
     --include-package=botocore ^
