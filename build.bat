@@ -59,13 +59,12 @@ python -m nuitka ^
     --output-filename=edgeplay-inference.exe ^
     --output-dir=dist ^
     --windows-console-mode=attach ^
-    --jobs=8 ^
+    --jobs=4 ^
     --module-parameter=torch-disable-jit=yes ^
     --enable-plugin=no-qt ^
     --nofollow-import-to=*.tests ^
     --nofollow-import-to=torch.testing._internal.generated ^
     --nofollow-import-to=torch.testing._internal.common_methods_invocations ^
-    --nofollow-import-to=tensorflow ^
     --nofollow-import-to=keras ^
     ^
     --include-module=app ^

@@ -28,27 +28,14 @@ def load_excluded_patterns(build_bat_path: pathlib.Path) -> list[str]:
     return re.findall(r"--nofollow-import-to=(\S+?)\s*\^", text)
 
 
-class _ExcludedLoader:
-    """Loader whose exec_module raises -- mirrors Nuitka's excluded-module stub,
-    which only raises when something actually imports/executes the module body,
-    not when code merely probes for its existence via importlib.util.find_spec."""
-
-    def __init__(self, name: str, pattern: str):
-        self.name = name
-        self.pattern = pattern
-
-    def create_module(self, spec):
-        return None  # use default module creation
-
-    def exec_module(self, module):
-        raise ImportError(
-            f"[simulated Nuitka exclusion] Module '{self.name}' was actively "
-            f"excluded from Nuitka compilation by --nofollow-import-to={self.pattern}"
-        )
-
-
 class BlockExcludedModules:
-    """Meta-path finder that mimics Nuitka's --nofollow-import-to at import time."""
+    """Meta-path finder that mimics Nuitka's --nofollow-import-to at import time.
+
+    Confirmed against a real Nuitka build: the excluded-module stub raises
+    ImportError as soon as the module is resolved via find_spec -- e.g.
+    torch._dynamo.trace_rules.add() merely calls importlib.util.find_spec("tensorflow")
+    to check if it's installed (never executes it), and that alone crashed the
+    real exe. So this hook raises at find_spec time, not just on actual import/exec."""
 
     def __init__(self, patterns: list[str]):
         self.patterns = patterns
@@ -70,8 +57,10 @@ class BlockExcludedModules:
         matched = self._matches(name)
         if matched is None:
             return None
-        import importlib.machinery
-        return importlib.machinery.ModuleSpec(name, _ExcludedLoader(name, matched))
+        raise ImportError(
+            f"[simulated Nuitka exclusion] Module '{name}' was actively "
+            f"excluded from Nuitka compilation by --nofollow-import-to={matched}"
+        )
 
 
 def main() -> int:
