@@ -1,0 +1,146 @@
+
+============================================================
+ Building edgeplay-inference.exe
+============================================================
+
+Running import preflight check (verify_imports.py) ...
+Simulating 4 Nuitka exclusion(s): ['*.tests', 'torch.testing._internal.generated', 'torch.testing._internal.common_methods_invocations', 'keras']
+Looking for .env file at: 
+Looking for .env file at: 
+Looking for .env file at: 
+Looking for .env file at: 
+
+OK: app.py imports cleanly under the current build.bat exclusion list.
+Reminder: this only checks module-level imports, not lazy imports inside
+function bodies (e.g. pre_load_model's deferred tensorflow import) or
+runtime branches gated on env vars not set above.
+
+Nuitka cache dir: C:\Users\spars\AppData\Local\Nuitka\Cache
+
+Nuitka-Options: Used command line options:
+Nuitka-Options:   --standalone --output-filename=edgeplay-inference.exe --output-dir=dist --windows-console-mode=attach --jobs=4 --module-parameter=torch-disable-jit=yes --enable-plugin=no-qt --nofollow-import-to=*.tests --nofollow-import-to=torch.testing._internal.generated --nofollow-import-to=torch.testing._internal.common_methods_invocations --nofollow-import-to=keras --include-module=app --include-package=utils --include-package=service_auth --include-data-files=log_config.yaml=log_config.yaml --include-package=uvicorn --include-package=fastapi --include-package=starlette --include-package=anyio --include-package=pydantic --include-package=dotenv --include-module=uvicorn.logging --include-module=uvicorn.protocols.http.h11_impl --include-module=uvicorn.protocols.http.httptools_impl --include-module=uvicorn.protocols.websockets.websockets_impl --include-module=uvicorn.protocols.websockets.wsproto_impl --include-module=uvicorn.lifespan.on --include-module=anyio._backends._asyncio --include-package=cv2 --include-package=ultralytics --include-package=openvino --include-package=onnxruntime --include-package=torch --include-package=boto3 --include-package=botocore --include-package=httpx --include-package=requests --include-package=yaml --include-package=scipy --include-package=sklearn --include-package=pandas --include-package=moviepy --include-package=filterpy --include-package=statsmodels --include-package=parse start_drs.py
+Nuitka: Starting Python compilation with:
+Nuitka:   Version '4.1.2' on Python 3.12 (flavor 'CPython Official') commercial grade 'not installed'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'torch.fx.passes.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'torch.testing._internal.common_methods_invocations' due to 'Module is exact match of 'torch.testing._internal.common_methods_invocations' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'torch.testing._internal.generated' due to 'Module is exact match of 'torch.testing._internal.generated' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy._lib.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.cluster.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.constants.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.datasets.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.differentiate.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.fft._pocketfft.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.fft.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.fftpack.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.integrate._ivp.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.integrate.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.interpolate.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.io._harwell_boeing.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.io.arff.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.io.matlab.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.io.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.linalg.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.ndimage.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.odr.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.optimize._trustregion_constr.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.optimize.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.signal.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.csgraph.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.linalg._dsolve.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.linalg._eigen.arpack.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.linalg._eigen.lobpcg.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.linalg._eigen.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.linalg._isolve.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.linalg.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.sparse.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.spatial.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.spatial.transform.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.special.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'scipy.stats.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn._loss.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.cluster._hdbscan.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.cluster.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.compose.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.covariance.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.cross_decomposition.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.datasets.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.decomposition.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.ensemble._hist_gradient_boosting.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.ensemble.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.experimental.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.feature_extraction.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.feature_selection.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.frozen.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.gaussian_process.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.impute.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.inspection._plot.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.inspection.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.linear_model._glm.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.linear_model.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.manifold.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.metrics._plot.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.metrics.cluster.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.metrics.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.mixture.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.model_selection.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.neighbors.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.neural_network.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.preprocessing.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.semi_supervised.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.svm.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.tree.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.utils._repr_html.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'sklearn.utils.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'pandas.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.base.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.compat.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.datasets.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.discrete.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.distributions.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.duration.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.emplike.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.formula.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.gam.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.genmod.families.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.genmod.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.graphics.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.imputation.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.iolib.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.miscmodels.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.multivariate.factor_rotation.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.multivariate.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.nonparametric.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.othermod.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.regression.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.robust.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.sandbox.distributions.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.sandbox.nonparametric.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.sandbox.panel.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.sandbox.regression.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.sandbox.stats.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.sandbox.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.stats.libqsturng.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.stats.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tools.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tools.validation.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.treatment.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.ardl.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.arima.estimators.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.arima.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.base.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.filters.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.forecasting.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.holtwinters.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.innovations.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.interp.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.regime_switching.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.statespace.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.stl.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Inclusion:WARNING: Not allowed to include module 'statsmodels.tsa.vector_ar.tests' due to 'Module matches pattern '*.tests' instructed by user to not follow to using '--nofollow-import-to'.'.
+Nuitka-Plugins:WARNING: anti-bloat: Undesirable import of 'doctest' (intending to avoid 'unittest') in 'pandas.conftest' (at '~\Desktop\edgefleet\2D_DRS_unified\.venv\Lib\site-packages\pandas\conftest.py:113') encountered. It may slow down compilation.
+Nuitka-Plugins:WARNING:     Complex topic! More information can be found at https://nuitka.net/info/unwanted-module.html
+Nuitka-Plugins:WARNING: anti-bloat: Undesirable import of 'pydoc' in 'sklearn.externals._numpydoc.docscrape' (at '~\Desktop\edgefleet\2D_DRS_unified\.venv\Lib\site-packages\sklearn\externals\_numpydoc\docscrape.py:5') encountered. It may slow down compilation.
+Nuitka-Plugins:WARNING:     Complex topic! More information can be found at https://nuitka.net/info/unwanted-module.html
