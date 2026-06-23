@@ -72,6 +72,7 @@ python -m nuitka ^
     --include-package=service_auth ^
     ^
     --include-data-files=log_config.yaml=log_config.yaml ^
+    --include-data-dir=images=images ^
     ^
     --include-package=uvicorn ^
     --include-package=fastapi ^

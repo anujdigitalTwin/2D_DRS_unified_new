@@ -47,7 +47,7 @@ print("Looking for .env file at:", find_dotenv())
 load_dotenv()
 
 # ---- Minimal config ----
-MODEL_PATH = os.path.join(os.getenv("STUMP_DETECTION_MODEL_PATH", "AI_models/stump-detection"), "stump_detection.pt")
+MODEL_PATH = os.path.join(os.getenv("STUMP_DETECTION_MODEL_PATH", "AI_models/stump-detection"), "stump-detection.pt")
 CONF_THRESH = float(os.getenv("CONF_THRESH", "0.25"))
 IOU_THRESH  = float(os.getenv("IOU_THRESH", "0.45"))
 

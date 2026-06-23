@@ -43,7 +43,7 @@ def detect_stumps(image_path: Path, model_path: Path, conf: float = 0.25):
 def main():
     repo_root = Path(__file__).resolve().parents[1]
     # default_model = repo_root / "AI_models" / "stump_detection.pt"
-    default_model = os.path.join(os.getenv("STUMP_DETECTION_MODEL_PATH", repo_root / "AI_models/stump-detection"), "stump_detection.pt")
+    default_model = os.path.join(os.getenv("STUMP_DETECTION_MODEL_PATH", repo_root / "AI_models/stump-detection"), "stump-detection.pt")
     default_image = repo_root / "output" / "test_outputs" / "stump.jpg"
     default_annotated = repo_root / "output" / "test_outputs" / "stump_detections.jpg"
     default_json = repo_root / "output" / "test_outputs" / "stump_detections.json"

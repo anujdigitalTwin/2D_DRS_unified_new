@@ -1652,7 +1652,7 @@ class LBWDetectionModel:
     def __init__(self):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         # yolo_model_path_stump = os.path.join("AI_models", "stump_detection.pt")
-        yolo_model_path_stump = os.path.join(os.getenv("STUMP_DETECTION_MODEL_PATH", "AI_models/stump-detection"), "stump_detection.pt")
+        yolo_model_path_stump = os.path.join(os.getenv("STUMP_DETECTION_MODEL_PATH", "AI_models/stump-detection"), "stump-detection.pt")
         print("➡ Using Stump Model:", yolo_model_path_stump)
         self.stump_detection_model = YOLO(yolo_model_path_stump).to(self.device)
         print("Stump detection Model is:", self.stump_detection_model.info())

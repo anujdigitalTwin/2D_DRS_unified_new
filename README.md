@@ -40,7 +40,7 @@ To run this project, ensure you have the following installed:
    ```
 3. Download the pretrained YOLOv8 models:
    - `ball_segmentation.pt`: Model for detecting and segmenting the cricket ball.
-   - `stump_detection.pt`: Model for detecting stumps.
+   - `stump-detection.pt`: Model for detecting stumps.
    Place these files in the project directory.
 
 ---
@@ -75,7 +75,7 @@ To run this project, ensure you have the following installed:
 The system processes the LBW decision in the following steps:
 
 1. **Stump Detection:**
-   - Uses `stump_detection.pt` to detect the batting and bowling stumps from a static image.
+   - Uses `stump-detection.pt` to detect the batting and bowling stumps from a static image.
    - Defines the in-pitch zone by connecting the stumps and overlays it on the video.
 
 2. **Ball Detection and Tracking:**

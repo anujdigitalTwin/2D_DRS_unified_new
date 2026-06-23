@@ -281,7 +281,7 @@ def write_dotenv(
     env["MODEL_PATH"] = stump_model_file
 
     # STUMP_DETECTION_MODEL_PATH is what app.py reads as the model directory.
-    # It appends "stump_detection.pt" itself, so we give it the directory.
+    # It appends "stump-detection.pt" itself, so we give it the directory.
     env["STUMP_DETECTION_MODEL_PATH"] = stump_dir
 
     # BALL_TRACKING_MODEL_PATH is what app.py reads as the ball-tracking
