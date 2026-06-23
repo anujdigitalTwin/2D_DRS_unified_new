@@ -80,7 +80,7 @@ def infer_stump_boxes_from_image(stump_image_path: str) -> tuple[list[Tuple[int,
 
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.abspath(os.path.join(here, ".."))
-    stump_model_path = os.path.join(root, "AI_models", "stump-detection.pt")
+    stump_model_path = os.path.join(root, "AI_models", "stump_detection.pt")
     if not os.path.exists(stump_model_path):
         raise FileNotFoundError(f"Stump detection model not found: {stump_model_path}")
 

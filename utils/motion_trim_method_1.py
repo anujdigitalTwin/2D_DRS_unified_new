@@ -86,7 +86,7 @@ class Method1DeliveryExtractor:
 
     def _get_stump_model(self) -> YOLO:
         if self._yolo_stump is None:
-            path = self._model_path("stump-detection.pt")
+            path = self._model_path("stump_detection.pt")
             if not os.path.exists(path):
                 raise FileNotFoundError(f"Stump model not found: {path}")
             self.info_logger.info("Loading stump model: %s", path)
