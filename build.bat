@@ -49,17 +49,21 @@ echo.
 ::    --jobs=N  compile N C files in parallel (speeds up first build
 ::              and any partial rebuilds that miss the cache).
 ::              Capped at physical core count (not logical/hyperthreaded),
-::              since each cl.exe can use 1-2+ GB of heap on torch's
+::              since each cl.exe can use 1-2+ GB of heap on torch's/sympy's
 ::              larger generated files -- going higher risks memory
 ::              thrashing instead of speedup. Lower this if builds start
 ::              swapping or MSVC hits "out of heap space" again.
+::    --low-memory forks fewer C compiler jobs and trims other memory use;
+::              combined with a low --jobs count this gives each cl.exe
+::              more headroom on machines with limited free RAM.
 :: ---------------------------------------------------------------
 python -m nuitka ^
     --standalone ^
     --output-filename=edgeplay-inference.exe ^
     --output-dir=dist ^
     --windows-console-mode=attach ^
-    --jobs=4 ^
+    --jobs=2 ^
+    --low-memory ^
     --module-parameter=torch-disable-jit=yes ^
     --enable-plugin=no-qt ^
     --nofollow-import-to=*.tests ^
