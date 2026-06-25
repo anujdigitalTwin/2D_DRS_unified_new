@@ -72,13 +72,14 @@ def main() -> int:
 
     sys.meta_path.insert(0, BlockExcludedModules(patterns))
 
-    # Match the env app.py expects at import time (mirrors what start_drs.py writes).
+    # Match the env app.py expects at import time (mirrors what start_drs.py writes),
+    # but point STUMP_DETECTION_MODEL_PATH at app.py's own local fallback default
+    # (AI_models/stump-detection) instead of the prod agent-managed path under
+    # Program Files -- that directory only exists on a machine where the agent has
+    # actually deployed a model, never on a dev/build box. Put a placeholder
+    # stump_detection.pt at that default path to satisfy this check.
     import os
     os.environ.setdefault("MODEL_VERSION", "v5_openvino")
-    os.environ.setdefault(
-        "STUMP_DETECTION_MODEL_PATH",
-        r"C:\Program Files\EdgePlay\agent\edgeplay-cloud\models\available\stump_detection-1.0.1",
-    )
 
     try:
         import app  # noqa: F401  -- exercises every module-level import app.py makes
