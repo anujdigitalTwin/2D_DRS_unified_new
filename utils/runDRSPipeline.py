@@ -236,17 +236,20 @@ def drs_pipeline(
 
         # LBW model should always return a 4-item tuple on success.
         # Guard against accidental string/partial returns from inner error paths.
-        if not isinstance(lbw_result, tuple) or len(lbw_result) != 4:
+        if not isinstance(lbw_result, tuple) or len(lbw_result) != 5:
             raise RuntimeError(
                 f"LBWDetectionModel.get_result returned invalid payload: {lbw_result!r}"
             )
 
-        new_video, new_stump_image, percentDetection, result = lbw_result
+        new_video, new_stump_image, percentDetection, annotated_image, result = lbw_result
         input_video_path=new_video
         stump_img_path=new_stump_image
         print(f"➡ Updated input video path: {input_video_path}")
         print(f"➡ Updated stump image path: {stump_img_path}")
         print("✅ LBW Detection Completed")
+
+        _,_, DETECTED_PITCH_FRAME, DETECTED_IMPACT_FRAME,_, FULL_TOSS_FLAG,_,_,_,_,_, _ = result
+
 
         # -----------------------------
         # STEP 3: TRAJECTORY GENERATION
@@ -272,7 +275,7 @@ def drs_pipeline(
         )
 
         print(f"🏁 FINAL VIDEO: {final_video}")
-    return final_video,percentDetection, review_lapse_flag
+    return final_video, percentDetection, review_lapse_flag, annotated_image, DETECTED_PITCH_FRAME, DETECTED_IMPACT_FRAME, FULL_TOSS_FLAG, log_file
 
 @handle_exception_and_logging
 def run_drs_pipeline(
@@ -307,7 +310,8 @@ def run_drs_pipeline(
     ## De-duplication step to clean input video before feeding into DRS pipeline
     print("🔍 Removing duplicate frames from input video...")
     dedup_video_path = os.path.splitext(input_video_path)[0] + "_dedup.mp4"
-    remove_duplicate_frames(input_video_path)
+    if not os.path.exists(dedup_video_path):
+        remove_duplicate_frames(input_video_path)
     input_video_path = dedup_video_path
     print(f"✅ De-duplication completed. Updated input video: {input_video_path}")
 
@@ -317,7 +321,7 @@ def run_drs_pipeline(
     print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
 
     if MODEL_VERSION == 'all' or return_all:
-        model_versions = ['v4_modified_onnx', 'v5']
+        model_versions = ['v5_onnx']
         # model_versions = ['yolo', 'v2','v3','v4']
     else:
         model_versions = [MODEL_VERSION]
@@ -331,7 +335,7 @@ def run_drs_pipeline(
         try:
             model_start = time.perf_counter()
             print(f"🚀 Running DRS Pipeline with model: {model_version}")
-            final_video, percentDetection, review_lapse_flag = drs_pipeline(
+            final_video, percentDetection, review_lapse_flag, annotated_image, DETECTED_PITCH_FRAME, DETECTED_IMPACT_FRAME, FULL_TOSS_FLAG, log_file = drs_pipeline(
                 input_video_path=input_video_path,
                 stump_img_path=stump_img_path,
                 batsman_side=batsman_side,
@@ -347,7 +351,7 @@ def run_drs_pipeline(
             model_end = time.perf_counter()
             time_taken = model_end - model_start
             print(f"✅ Completed DRS Pipeline with model: {model_version}, Detection Percent: {percentDetection}")
-            results_dict[model_version] = (final_video, percentDetection, time_taken)
+            results_dict[model_version] = (final_video, percentDetection, time_taken, annotated_image, DETECTED_PITCH_FRAME, DETECTED_IMPACT_FRAME, FULL_TOSS_FLAG, log_file)
 
             # Track best model
             if percentDetection > best_percentage:
@@ -356,42 +360,42 @@ def run_drs_pipeline(
         except Exception as e:
             error_msg = f"❌ Model '{model_version}' failed: {str(e)}"
             print(error_msg)
-            results_dict[model_version] = (None, None, None, str(e))
+            results_dict[model_version] = (None, None, None, None, None, None, None, None, str(e))
             continue
 
     if return_all:
         return results_dict
     else:
         # If all model runs failed, skip review flow and return safely.
-        if trim_check:
-            if not best_video:
-                print("⚠️ No successful model output video found. Skipping reviewer stage.")
-                return None, review_lapse_flag
+        # if trim_check:
+        #     if not best_video:
+        #         print("⚠️ No successful model output video found. Skipping reviewer stage.")
+        #         return None, review_lapse_flag
 
-            result = send_last_frame_for_review(best_video, input_video_path)
+        #     result = send_last_frame_for_review(best_video, input_video_path)
 
-            if result is None:
-                decision, release_frame = None, None
-            else:
-                decision, release_frame = result
-            if decision is None:
-                print("⌛ No review response received. Continuing normal flow.")
-            elif decision == "reject_with_frame":
-                print(f"User selected frame: {release_frame}")
-                print("❌ Reviewer rejected.")
-                input_video_path = trim_video_from_frame(input_video_path,release_frame)
-                best_video, percentDetection, review_lapse_flag = drs_pipeline(
-                    input_video_path=input_video_path,
-                    stump_img_path=stump_img_path,
-                    batsman_side=batsman_side,
-                    umpiresCall=umpiresCall,
-                    # reviewer=reviewer,
-                    output_dir=output_dir,
-                    model_version=model_version
-                )
+        #     if result is None:
+        #         decision, release_frame = None, None
+        #     else:
+        #         decision, release_frame = result
+        #     if decision is None:
+        #         print("⌛ No review response received. Continuing normal flow.")
+        #     elif decision == "reject_with_frame":
+        #         print(f"User selected frame: {release_frame}")
+        #         print("❌ Reviewer rejected.")
+        #         input_video_path = trim_video_from_frame(input_video_path,release_frame)
+        #         best_video, percentDetection, review_lapse_flag = drs_pipeline(
+        #             input_video_path=input_video_path,
+        #             stump_img_path=stump_img_path,
+        #             batsman_side=batsman_side,
+        #             umpiresCall=umpiresCall,
+        #             # reviewer=reviewer,
+        #             output_dir=output_dir,
+        #             model_version=model_version
+        #         )
 
-            elif decision == "approve":
-                print("✅ Reviewer approved.")
+        #     elif decision == "approve":
+        #         print("✅ Reviewer approved.")
 
             
         return best_video, False#review_lapse_flag

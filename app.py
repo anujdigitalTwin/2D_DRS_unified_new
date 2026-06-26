@@ -40,6 +40,7 @@ from utils.upload_backblaze import upload_uuid_dir
 from utils.track_net_v4_modified.tracknet_collect_v4 import pre_load_model
 from utils.track_net_v4_modified_onnx.tracknet_collect_v4 import pre_load_model_onnx
 from utils.track_net_v4_modified_openvino.tracknet_collect_v4 import pre_load_model_openvino
+from utils.track_net_v5_onnx.tracknet_v5_runner_onnx import pre_load_model_v5_onnx
 
 # Load environment variables from .env
 from dotenv import load_dotenv,find_dotenv
@@ -79,6 +80,11 @@ async def lifespan(app: FastAPI):
         app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None
         app.state.tracknet_model = None  # Set to None since we're using OpenVINO session instead
         print("✅ TrackNetV4 OpenVINO model ready")
+    elif DETECTION_MODEL == "v5_onnx":
+        print("🚀 Loading TrackNetV5 ONNX model...")
+        app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = pre_load_model_v5_onnx()
+        app.state.tracknet_model, app.state.tracknet_openvino_session = None, None  # Set to None since we're using ONNX session instead
+        print("✅ TrackNetV5 ONNX model ready")
     else:
         app.state.tracknet_model, app.state.tracknet_session, app.state.tracknet_onnx_input_shape, app.state.tracknet_onnx_output_shape = None, None, None, None
     yield

@@ -14,7 +14,7 @@ import torch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 TRACKNETV5_PROJECT_ROOT = Path(
-    "/mnt/e2e-server-data/home/ubuntu/tracknetv5_inference_extraction/2D_DRS_unified"
+    "/root/2D_DRS_unified"
 )
 TRACKNETV5_RUNNER_PATH = (
     TRACKNETV5_PROJECT_ROOT / "utils" / "track_net_v5" / "tracknet_v5_runner.py"
@@ -106,7 +106,7 @@ def run_tracknet_v5(video_path: str, model_path: str) -> pd.DataFrame:
             # Override the runner's hard-coded model lookup by temporarily mirroring the file.
             ai_models_dir = TRACKNETV5_PROJECT_ROOT / "AI_models"
             ai_models_dir.mkdir(exist_ok=True)
-            target_model = ai_models_dir / "epoch_6.pth"
+            target_model = ai_models_dir / "tracknetv5_epoch_22.pth"
             if Path(model_path).resolve() != target_model.resolve():
                 raise ValueError(
                     "TrackNetV5 runner currently expects the model at "
@@ -359,6 +359,7 @@ def parse_args():
 
 if __name__ == "__main__":
     args = parse_args()
+    print('GPU Available:', torch.cuda.is_available())
     run_batch(
         video_dirs=args.video_dirs,
         output_root=args.output_root,

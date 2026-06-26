@@ -38,6 +38,9 @@ from scipy.linalg import inv
 from sklearn.covariance import EmpiricalCovariance
 warnings.filterwarnings('ignore')
 from utils.annotate import annotate_image
+from utils.ball_length import ball_length
+
+
 # RT-DETR inference is no longer required for delivery trimming; the
 # motion_trim6 module operates directly on the raw input video.  The import
 # is kept here for reference but not actually used.
@@ -222,7 +225,7 @@ def robust_scale(data, method='mad', constant=1.4826):
     return mad(data)  # Fallback
 
 @handle_exception_and_logging
-def remove_outliers_kalman_mahalanobis(df, thresh=15.0, min_points=5):
+def remove_outliers_kalman_mahalanobis(df, thresh=8.0, min_points=5):
     """
     Fixed version: Proper Kalman smoothing + Mahalanobis on residuals.
     """
@@ -1228,10 +1231,10 @@ def detect_pitch_and_impact(
     # ------------------------------
     # 5. Velocity & jerk
     # ------------------------------
-    vel = np.sqrt(np.diff(cx_s) ** 2 + np.diff(cy_s) ** 2)      # len = n-1
+    vel = np.sqrt(np.diff(cx_s) ** 2 + np.diff(cy_s) ** 2)/np.diff(frames)      # len = n-1
     jerk = np.abs(np.diff(vel))                                # len = n-2
-    vy = np.diff(cy_s)                                         # len = n-1
-    vx = np.diff(cx_s)
+    vy = np.diff(cy_s)/np.diff(frames)                                         # len = n-1
+    vx = np.diff(cx_s)/np.diff(frames)
     def robust_scale(arr, method='mad'):
         arr = np.asarray(arr)
         if arr.size == 0:
@@ -1303,13 +1306,20 @@ def detect_pitch_and_impact(
                 impact_idx = post2[0] if post2 else None
 
         elif impact_mode == "bat":
+            # print(frames, np.diff(frames), cx, cy, vx, vy, jerk)
             # PRIMARY: kinematic sign-change (choose last negative before sign change)
-            for i in range(start_checking, len(vy)):
-                if (vy[i - 1] < 0 and vy[i] > 0) or (vx[i - 1] * vx[i] < 0):
+            # for i in range(start_checking, len(vy)):
+            #     if (vy[i - 1] < 0 and vy[i] > 0) or (vx[i - 1] * vx[i] < 0):
+            #         print(f"Sign change detected at index {i}: vy {vy[i-1]:.1f}→{vy[i]:.1f}, vx {vx[i-1]:.1f}→{vx[i]:.1f}")
+            #         impact_idx = i #+ 1                   # timestamp at last negative sample (index i)
+            #         print("Primary Impact Detected at:", frames[impact_idx])
+            #         break
+            for i in range(start_checking, len(df)):
+                if (df['dy'][i - 1] < 0 and df['dy'][i] > 0) or (df['dx'][i - 1] * df['dx'][i] < 0):
+                    print(f"Sign change detected at index {i}: dy {df['dy'][i-1]:.1f}→{df['dy'][i]:.1f}, dx {df['dx'][i-1]:.1f}→{df['dx'][i]:.1f}")
                     impact_idx = i #+ 1                   # timestamp at last negative sample (index i)
                     print("Primary Impact Detected at:", frames[impact_idx])
                     break
-            
             # SECONDARY: if no sign-change, use validated candidates after stabilized period
             if impact_idx is None and stable_idx is not None:
                 post = [c for c in validated_candidates if c >= stable_idx]
@@ -1372,7 +1382,7 @@ def detect_pitch_and_impact(
                         print("Quaternary Impact Detected:", frames[impact_idx])
     # DEFINE impact_frame (ensure not NameError)
     impact_frame = int(frames[impact_idx]) if (impact_idx is not None and 0 <= impact_idx < len(frames)) else None
-
+    impact_frame = int(df['frame'][impact_idx]) if (impact_idx is not None and 0 <= impact_idx < len(df)) else None
     # ------------------------------
     # 8. Debug plotting (optional)
     # ------------------------------
@@ -2178,26 +2188,26 @@ class LBWDetectionModel:
         print(f"✅ Detection Summary: {len(self.ball_detections_df)} / {self.total_frames} frames ({self.percentageDetections:.2f}%)")
         
         # Send the detections for review:
-        annotated_image = annotate_image(self.stump_img_path, self.ball_detections_df)
-        print("This how the detections look right now:", annotated_image)
+        self.annotated_image = annotate_image(self.stump_img_path, self.ball_detections_df)
+        print("This how the detections look right now:", self.annotated_image)
 
         # Use abstracted annotation portal
         
-        result = send_annotated_image_for_check(annotated_image, self.input_video_path)
+        # result = send_annotated_image_for_check(self.annotated_image, self.input_video_path)
 
-        if result is None:
-            decision, new_df = None, None
-        else:
-            decision, new_df = result
+        # if result is None:
+        #     decision, new_df = None, None
+        # else:
+        #     decision, new_df = result
 
-        if decision is None:
-            print("⌛ No review response received. Continuing normal flow.")
-        elif decision == "reject_with_annotation":
-            print(f"New Ball detections: {new_df}")
-            print("❌ Reviewer rejected.")
-            self.ball_detections_df = new_df
-        elif decision == "approve":
-            print("✅ Reviewer approved.")
+        # if decision is None:
+        #     print("⌛ No review response received. Continuing normal flow.")
+        # elif decision == "reject_with_annotation":
+        #     print(f"New Ball detections: {new_df}")
+        #     print("❌ Reviewer rejected.")
+        #     self.ball_detections_df = new_df
+        # elif decision == "approve":
+        #     print("✅ Reviewer approved.")
         return
 
     @handle_exception_and_logging
@@ -2891,7 +2901,7 @@ class LBWDetectionModel:
         
         if n_points >= 5:
             from scipy.signal import savgol_filter
-            window_length = min(11, n_points // 2 * 2 - 1)  # Odd window
+            window_length = min(51, n_points // 2 * 2 - 1)  # Odd window
             polyorder = 2
             try:
                 df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
@@ -3307,7 +3317,193 @@ class LBWDetectionModel:
         self.FINAL_TRAJECTORY_POINTS.loc[mask, 'cy'] = y0 + t * (y1 - y0)
         print("After linear fit, frames in range:", self.FINAL_TRAJECTORY_POINTS[mask])
         return (True, "Pre-pitch tangential linear fit successful")
-    
+
+    @handle_exception_and_logging 
+    def find_tangent_and_fit_line2(self):
+        print("Linear smoothing Post-Pitching:",self.PITCH_FRAME)
+        if self.PITCH_FRAME is None:
+            return (False, "No PITCH_FRAME available")
+        cutoff_frame1 = self.PITCH_FRAME
+        print(f"  Pitch frame: {cutoff_frame1}")
+
+        df = self.ball_detections_df[(self.ball_detections_df["frame"] >= cutoff_frame1)].copy()
+        # Sort by frame
+        df = df.sort_values('frame')#.reset_index(drop=True)
+        
+        # External point P (last frame)
+        P = df.iloc[0]
+        x0, y0 = P['cx'], P['cy']
+        
+        # Curve points (exclude P)
+        curve_df = df.iloc[:-1].reset_index(drop=True)
+        n = len(curve_df)
+        
+        best_idx = None
+        min_error = float('inf')
+        
+        # --- Step 1: Find tangent point using angle comparison ---
+        for i in range(1, n):
+            xi, yi = curve_df.loc[i, ['cx', 'cy']]
+            
+            # slope from P to current point
+            if xi == x0:
+                continue
+            m_line = (yi - y0) / (xi - x0)
+            theta_line = np.arctan(m_line)
+            
+            # curve slope (central diff preferred)
+            if i > 0 and i < n-1:
+                x_prev, y_prev = curve_df.loc[i-1, ['cx', 'cy']]
+                x_next, y_next = curve_df.loc[i+1, ['cx', 'cy']]
+                
+                if (x_next - x_prev) == 0:
+                    continue
+                m_curve = (y_next - y_prev) / (x_next - x_prev)
+            else:
+                x_prev, y_prev = curve_df.loc[i-1, ['cx', 'cy']]
+                if (xi - x_prev) == 0:
+                    continue
+                m_curve = (yi - y_prev) / (xi - x_prev)
+            
+            theta_curve = np.arctan(m_curve)
+            
+            error = abs(theta_line - theta_curve)
+            
+            if error < min_error:
+                min_error = error
+                best_idx = i
+        
+        if best_idx is None:
+            return None
+        
+        # --- Step 2: Extract tangent point ---
+        print(f"  Best tangent index: {best_idx}")
+        # best_idx -= 1
+        tangent_point = curve_df.loc[best_idx]
+
+        print(f"  Tangent point found at frame {tangent_point['frame']} with angle error {min_error:.4f} radians")
+        
+        # --- Endpoints (STRICTLY preserved) ---
+        start = df.iloc[best_idx]
+        end = df.iloc[-1]
+
+        f0, x0, y0 = start['frame'], start['cx'], start['cy']
+        f1, x1, y1 = end['frame'], end['cx'], end['cy']
+
+        if f1 == f0:
+            raise ValueError("Invalid frame range")
+
+        # --- Interpolation parameter ---
+        # t = (self.ball_detections_df['frame'] - f0) / (f1 - f0)
+
+        # Create mask for only the required frame range
+        mask = (self.ball_detections_df['frame'] >= f0) & (self.ball_detections_df['frame'] <= f1)
+        print("Before linear fit, frames in range:", self.ball_detections_df[mask])
+        # Compute t ONLY for masked frames
+        frames = self.ball_detections_df.loc[mask, 'frame']
+        t = (frames - f0) / (f1 - f0)
+
+        # Apply straight line ONLY within range
+        self.ball_detections_df.loc[mask, 'cx'] = x0 + t * (x1 - x0)
+        self.ball_detections_df.loc[mask, 'cy'] = y0 + t * (y1 - y0)
+        print("After linear fit, frames in range:", self.ball_detections_df[mask])
+        return (True, "Post-pitch tangential linear fit successful")
+
+    @handle_exception_and_logging 
+    def find_tangent_and_fit_line3(self):
+        print("Linear smoothing Pre-Impact:",self.IMPACT_FRAME)
+        if self.IMPACT_FRAME is None:
+            return (False, "No IMPACT_FRAME available")
+        cutoff_frame1 = self.IMPACT_FRAME
+        print(f"  Impact frame: {cutoff_frame1}")
+
+        if self.PITCH_FRAME is None:
+            return (False, "No PITCH_FRAME available")
+        cutoff_frame2 = self.PITCH_FRAME
+        print(f"  Pitch frame: {cutoff_frame2}")
+
+        df = self.ball_detections_df[(self.ball_detections_df["frame"] <= cutoff_frame1) & (self.ball_detections_df["frame"] >= cutoff_frame2)].copy()
+        # Sort by frame
+        df = df.sort_values('frame')#.reset_index(drop=True)
+        
+        # External point P (last frame)
+        P = df.iloc[-1]
+        x0, y0 = P['cx'], P['cy']
+        
+        # Curve points (exclude P)
+        curve_df = df.iloc[:-1].reset_index(drop=True)
+        n = len(curve_df)
+        
+        best_idx = None
+        min_error = float('inf')
+        
+        # --- Step 1: Find tangent point using angle comparison ---
+        for i in range(n-1, 0, -1):
+            xi, yi = curve_df.loc[i, ['cx', 'cy']]
+            
+            # slope from P to current point
+            if xi == x0:
+                continue
+            m_line = (yi - y0) / (xi - x0)
+            theta_line = np.arctan(m_line)
+            
+            # curve slope (central diff preferred)
+            if i > 0 and i < n-1:
+                x_prev, y_prev = curve_df.loc[i-1, ['cx', 'cy']]
+                x_next, y_next = curve_df.loc[i+1, ['cx', 'cy']]
+                
+                if (x_next - x_prev) == 0:
+                    continue
+                m_curve = (y_next - y_prev) / (x_next - x_prev)
+            else:
+                x_prev, y_prev = curve_df.loc[i-1, ['cx', 'cy']]
+                if (xi - x_prev) == 0:
+                    continue
+                m_curve = (yi - y_prev) / (xi - x_prev)
+            
+            theta_curve = np.arctan(m_curve)
+            
+            error = abs(theta_line - theta_curve)
+            
+            if error < min_error:
+                min_error = error
+                best_idx = i
+        
+        if best_idx is None:
+            return None
+        
+        # --- Step 2: Extract tangent point ---
+        print(f"  Best tangent index: {best_idx}")
+        # best_idx -= 1
+        tangent_point = curve_df.loc[best_idx]
+
+        print(f"  Tangent point found at frame {tangent_point['frame']} with angle error {min_error:.4f} radians")
+        
+        # --- Endpoints (STRICTLY preserved) ---
+        start = df.iloc[best_idx]
+        end = df.iloc[-1]
+
+        f0, x0, y0 = start['frame'], start['cx'], start['cy']
+        f1, x1, y1 = end['frame'], end['cx'], end['cy']
+
+        if f1 == f0:
+            raise ValueError("Invalid frame range")
+
+        # --- Interpolation parameter ---
+        # t = (self.ball_detections_df['frame'] - f0) / (f1 - f0)
+
+        # Create mask for only the required frame range
+        mask = (self.ball_detections_df['frame'] >= f0) & (self.ball_detections_df['frame'] <= f1)
+        print("Before linear fit, frames in range:", self.ball_detections_df[mask])
+        # Compute t ONLY for masked frames
+        frames = self.ball_detections_df.loc[mask, 'frame']
+        t = (frames - f0) / (f1 - f0)
+
+        # Apply straight line ONLY within range
+        self.ball_detections_df.loc[mask, 'cx'] = x0 + t * (x1 - x0)
+        self.ball_detections_df.loc[mask, 'cy'] = y0 + t * (y1 - y0)
+        print("After linear fit, frames in range:", self.ball_detections_df[mask])
+        return (True, "Post-pitch tangential linear fit successful")    
 
     @handle_exception_and_logging 
     def smoothing_linear(self):
@@ -3825,13 +4021,75 @@ class LBWDetectionModel:
             self.ball_detections_df = self.ball_detections_df[self.ball_detections_df['frame'] <= self.IMPACT_FRAME]
             
             # self.smoothing(2)
-            self.smoothing_linear()
+            # self.smoothing_linear()
             
             
-            # if self.PITCH_FRAME is not None and self.IMPACT_FRAME - self.PITCH_FRAME <= 4:
-            #     self.smoothing_after1()
-            # else:
-            #     self.smoothing_after()
+            if self.PITCH_FRAME is not None and  self.ball_detections_df[self.ball_detections_df['frame'] == self.IMPACT_FRAME].index[0] - self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME].index[0] <= 2:
+                self.smoothing_linear()#self.smoothing_after1()
+            else:
+                self.smoothing_after()
+                self.find_tangent_and_fit_line2()
+                self.find_tangent_and_fit_line3()
+            ############## Ball Length ########################################################
+            if self.PITCH_FRAME is not None and self.IMPACT_FRAME is not None and self.IMPACT_FRAME > self.PITCH_FRAME:
+                print("#" * 50)
+                self.ball_length, self.ball_pitching_length = ball_length(self)
+                print(f"Ball Length (metres): {self.ball_length:.2f}")
+                print(f"Ball Pitching Length Category: {self.ball_pitching_length}")
+                first_detection_frame = self.ball_detections_df['frame'].min()
+                last_detection_frame = self.PITCH_FRAME#self.ball_detections_df['frame'].max()
+                print(f"Ball detected from frame {first_detection_frame} to {last_detection_frame}")
+                self.ball_speed = (20.12 - self.ball_length - 1.22) * 3.6/((last_detection_frame - first_detection_frame) / 50)  # Assuming 30 FPS, convert to m/s
+                print(f"Estimated Ball Speed: {self.ball_speed:.2f} kmph")
+
+                self.frames_to_wicket = math.ceil(self.ball_length * (last_detection_frame - first_detection_frame) / (20.12 - self.ball_length - 1.22)) + 1
+                print(f"Estimated frames from Impact to Wicket: {self.frames_to_wicket:.2f} frames")
+                print("#" * 50)
+            ####################################################################################
+
+
+
+            ################## Trajectory Extension ########################################################
+            def predict_ca_next_points(frames_df, future_frames):
+
+                train_f = frames_df["frame"].values.astype(float)
+                train_x = frames_df["cx"].values.astype(float)
+                train_y = frames_df["cy"].values.astype(float)
+
+                if len(train_f) < 3:
+                    print(f"📈 Using LINEAR extension ({len(train_f)} points)")
+                    px = np.polyfit(train_f, train_x, 1)
+                    py = np.polyfit(train_f, train_y, 1)
+                else:
+                    print(f"📈 Using QUADRATIC extension ({len(train_f)} points)")
+                    px = np.polyfit(train_f, train_x, 2)
+                    py = np.polyfit(train_f, train_y, 2)
+
+                pred_x = np.polyval(px, future_frames)
+                pred_y = np.polyval(py, future_frames)
+
+                return pred_x, pred_y
+            # def predict_ca_next_points(frames_df, future_frames):
+            #     """
+            #     Quadratic trajectory extrapolation.
+
+            #     Returns predicted cx, cy for future_frames.
+            #     """
+
+            #     train_f = frames_df["frame"].values.astype(float)
+            #     train_x = frames_df["cx"].values.astype(float)
+            #     train_y = frames_df["cy"].values.astype(float)
+
+            #     deg_x = min(2, len(train_f) - 1)
+            #     deg_y = min(2, len(train_f) - 1)
+
+            #     px = np.polyfit(train_f, train_x, deg_x)
+            #     py = np.polyfit(train_f, train_y, deg_y)
+
+            #     pred_x = np.polyval(px, future_frames)
+            #     pred_y = np.polyval(py, future_frames)
+
+            #     return pred_x, pred_y
 
             if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
                 df_export = self.ball_detections_df[['frame', 'cx', 'cy']].copy()
@@ -3876,182 +4134,169 @@ class LBWDetectionModel:
                 
                 print(f"🛡️ Stump box: x=[{box_left:.1f}, {box_right:.1f}], y=[{box_top:.1f}, {box_bottom:.1f}]")
                 
-                # --- ROBUST VELOCITY FROM TRAJECTORY HISTORY ---
-                current_cx = float(candidate_frames.iloc[-1]['cx'])
-                current_cy = float(candidate_frames.iloc[-1]['cy'])
-                current_frame = int(candidate_frames.iloc[-1]['frame'])
-                
-                # 🚀 CRITICAL FIX: Use last 5+ points for robust velocity (not just last 2)
-                def get_robust_velocity(frames_df, lookback=5):
-                    """Get velocity from multiple recent points, ignoring zero-motion"""
-                    recent = frames_df.tail(lookback).dropna(subset=['cx', 'cy'])
-                    if len(recent) < 2:
-                        return 0.0, 0.0
-                    
-                    # Calculate all frame-pair velocities
-                    velocities_x = []
-                    velocities_y = []
-                    for i in range(1, len(recent)):
-                        dx = recent['cx'].iloc[i] - recent['cx'].iloc[i-1]
-                        dy = recent['cy'].iloc[i] - recent['cy'].iloc[i-1]
-                        dt = recent['frame'].iloc[i] - recent['frame'].iloc[i-1]
-                        if dt > 0:  # Valid frame gap
-                            velocities_x.append(dx / dt)
-                            velocities_y.append(dy / dt)
-                    # print("Recent velocities (raw):", list(zip(velocities_x, velocities_y)))
-                    # Filter out zero velocities and take median (most robust)
-                    if velocities_x:
-                        vx = np.median([v for v in velocities_x if abs(v) > 0.1])  # Ignore near-zero
-                        vy = np.median([v for v in velocities_y if abs(v) > 0.1])
-                        def smooth_clip(v, min_mag):
-                            if abs(v) < min_mag:
-                                return v *  10  # quadratic shrink toward 0
-                            return v
+                # =====================================================
+                # QUADRATIC TRAJECTORY EXTENSION (CA MODEL)
+                # =====================================================
 
-                        vx = smooth_clip(vx, 1.0)
-                        vy = smooth_clip(vy, 3.0)
-                        # 🔴 Handle NaN case
-                        if np.isnan(vx):
-                            vx = velocities_x[-1] if velocities_x else 0.0  # Fallback to last valid or zero
-                        if np.isnan(vy):
-                            vy = velocities_y[-1] if velocities_y else 0.0  # Fallback to last valid or zero
-                    else:
-                        vx, vy = 0.0, 0.0
-                        
-                    return vx, vy
-                def get_robust_velocity_full_toss(frames_df, lookback=5):
-                    print("Using full toss velocities")
-                    vx, vy = get_robust_velocity(frames_df, lookback)  # Get normal velocity
-                    def smooth_clip(v, min_mag):
-                        if abs(v) < min_mag:
-                            return v *  10  # quadratic shrink toward 0
-                        return v
-                    vx = smooth_clip(vx, 1.0)
-                    vy = smooth_clip(vy, 3.0)
-                    return vx, -abs(vy)  # REVERSE Y DIRECTION (ball heading UP toward stumps)
-                    
-                if not pitch_frame or self.FULL_TOSS_FLAG or pitch_frame == impact_frame:  # Full toss detected (PITCH_FRAME was None)
-                    print("🎾 FULL TOSS: Reversing Y velocity for stump prediction")
-                    velocity_func = get_robust_velocity_full_toss
-                else:
-                    velocity_func = get_robust_velocity
+                current_frame = int(candidate_frames.iloc[-1]["frame"])
+
+                max_extension = (
+                    int(self.frames_to_wicket - (self.IMPACT_FRAME - self.PITCH_FRAME))
+                    if self.PITCH_FRAME
+                    else 2
+                )
+
+                future_frames = np.arange(
+                    current_frame + 1,
+                    current_frame + max_extension + 1
+                )
+
+                pred_x, pred_y = predict_ca_next_points(
+                    candidate_frames,
+                    future_frames
+                )
+
                 extended_count = 0
-                for i in range(2):
-                    next_frame = current_frame + 1
-                    
-                    # 🔥 USE FULL TRAJECTORY HISTORY for velocity
-                    # dx_per_frame, dy_per_frame = get_robust_velocity(df_export)
-                    dx_per_frame, dy_per_frame = velocity_func(candidate_frames)
-                    print(f"📊 Robust vel (lookback=5): vx={dx_per_frame:.2f}, vy={dy_per_frame:.2f}")
-                    
-                    # Predict next position
-                    next_cx = current_cx + dx_per_frame
-                    next_cy = current_cy + dy_per_frame
-                    
-                    # CHECK STUMP BOX
-                    if (box_left <= next_cx <= box_right) and (box_top <= next_cy <= box_bottom):
-                        new_row = pd.DataFrame({
-                            'frame': [next_frame], 'cx': [next_cx], 'cy': [next_cy], 'predicted': [1]
-                        })
-                        df_export = pd.concat([df_export, new_row], ignore_index=True)
-                        extended_count += 1
-                        print(f"📈 Frame {next_frame}: ({next_cx:.1f}, {next_cy:.1f})")
-                        
-                        current_cx, current_cy, current_frame = next_cx, next_cy, next_frame
-                    else:
-                        print(f"🛑 Stopped at frame {next_frame}: OUTSIDE ({next_cx:.1f}, {next_cy:.1f})")
+
+                for next_frame, next_cx, next_cy in zip(
+                    future_frames,
+                    pred_x,
+                    pred_y
+                ):
+
+                    print(
+                        f"📈 CA prediction frame {next_frame}: "
+                        f"({next_cx:.1f}, {next_cy:.1f})"
+                    )
+
+                    # stop when trajectory leaves stump region
+                    if not (
+                        box_left <= next_cx <= box_right
+                        and
+                        box_top <= next_cy <= box_bottom
+                    ):
+                        print(
+                            f"🛑 Stopped at frame {next_frame}: "
+                            f"OUTSIDE ({next_cx:.1f}, {next_cy:.1f})"
+                        )
                         break
+
+                    new_row = pd.DataFrame({
+                        "frame": [int(next_frame)],
+                        "cx": [float(next_cx)],
+                        "cy": [float(next_cy)],
+                        "predicted": [1]
+                    })
+
+                    df_export = pd.concat(
+                        [df_export, new_row],
+                        ignore_index=True
+                    )
+
+                    extended_count += 1
+
+                print(
+                    f"✅ Extended {extended_count} points "
+                    f"using quadratic trajectory model"
+                )
+
+                # # --- ROBUST VELOCITY FROM TRAJECTORY HISTORY ---
+                # current_cx = float(candidate_frames.iloc[-1]['cx'])
+                # current_cy = float(candidate_frames.iloc[-1]['cy'])
+                # current_frame = int(candidate_frames.iloc[-1]['frame'])
                 
-                print(f"✅ Extended {extended_count}/3 points within stump box")
+                # # 🚀 CRITICAL FIX: Use last 5+ points for robust velocity (not just last 2)
+                # def get_robust_velocity(frames_df, lookback=5):
+                #     """Get velocity from multiple recent points, ignoring zero-motion"""
+                #     recent = frames_df.tail(lookback).dropna(subset=['cx', 'cy'])
+                #     if len(recent) < 2:
+                #         return 0.0, 0.0
+                    
+                #     # Calculate all frame-pair velocities
+                #     velocities_x = []
+                #     velocities_y = []
+                #     for i in range(1, len(recent)):
+                #         dx = recent['cx'].iloc[i] - recent['cx'].iloc[i-1]
+                #         dy = recent['cy'].iloc[i] - recent['cy'].iloc[i-1]
+                #         dt = recent['frame'].iloc[i] - recent['frame'].iloc[i-1]
+                #         if dt > 0:  # Valid frame gap
+                #             velocities_x.append(dx / dt)
+                #             velocities_y.append(dy / dt)
+                #     # print("Recent velocities (raw):", list(zip(velocities_x, velocities_y)))
+                #     # Filter out zero velocities and take median (most robust)
+                #     if velocities_x:
+                #         vx = np.median([v for v in velocities_x if abs(v) > 0.1])  # Ignore near-zero
+                #         vy = np.median([v for v in velocities_y if abs(v) > 0.1])
+                #         def smooth_clip(v, min_mag):
+                #             if abs(v) < min_mag:
+                #                 return v *  10  # quadratic shrink toward 0
+                #             return v
+
+                #         vx = smooth_clip(vx, 1.0)
+                #         vy = smooth_clip(vy, 3.0)
+                #         # 🔴 Handle NaN case
+                #         if np.isnan(vx):
+                #             vx = velocities_x[-1] if velocities_x else 0.0  # Fallback to last valid or zero
+                #         if np.isnan(vy):
+                #             vy = velocities_y[-1] if velocities_y else 0.0  # Fallback to last valid or zero
+                #     else:
+                #         vx, vy = 0.0, 0.0
+                        
+                #     return vx, vy
+                # def get_robust_velocity_full_toss(frames_df, lookback=5):
+                #     print("Using full toss velocities")
+                #     vx, vy = get_robust_velocity(frames_df, lookback)  # Get normal velocity
+                #     def smooth_clip(v, min_mag):
+                #         if abs(v) < min_mag:
+                #             return v *  10  # quadratic shrink toward 0
+                #         return v
+                #     vx = smooth_clip(vx, 1.0)
+                #     vy = smooth_clip(vy, 3.0)
+                #     return vx, -abs(vy)  # REVERSE Y DIRECTION (ball heading UP toward stumps)
+                    
+                # if not pitch_frame or self.FULL_TOSS_FLAG or pitch_frame == impact_frame:  # Full toss detected (PITCH_FRAME was None)
+                #     print("🎾 FULL TOSS: Reversing Y velocity for stump prediction")
+                #     velocity_func = get_robust_velocity_full_toss
+                # else:
+                #     velocity_func = get_robust_velocity
+                # extended_count = 0
+                # # for i in range(2):
+                # for i in range(int(self.frames_to_wicket) if self.PITCH_FRAME else 2):
+                #     next_frame = current_frame + 1
+                    
+                #     # 🔥 USE FULL TRAJECTORY HISTORY for velocity
+                #     # dx_per_frame, dy_per_frame = get_robust_velocity(df_export)
+                #     dx_per_frame, dy_per_frame = velocity_func(candidate_frames)
+                #     print(f"📊 Robust vel (lookback=5): vx={dx_per_frame:.2f}, vy={dy_per_frame:.2f}")
+                    
+                #     # Predict next position
+                #     next_cx = current_cx + dx_per_frame
+                #     next_cy = current_cy + dy_per_frame
+                    
+                #     # CHECK STUMP BOX
+                #     if (box_left <= next_cx <= box_right) and (box_top <= next_cy <= box_bottom):
+                #         new_row = pd.DataFrame({
+                #             'frame': [next_frame], 'cx': [next_cx], 'cy': [next_cy], 'predicted': [1]
+                #         })
+                #         df_export = pd.concat([df_export, new_row], ignore_index=True)
+                #         extended_count += 1
+                #         print(f"📈 Frame {next_frame}: ({next_cx:.1f}, {next_cy:.1f})")
+                        
+                #         current_cx, current_cy, current_frame = next_cx, next_cy, next_frame
+                #     else:
+                #         print(f"🛑 Stopped at frame {next_frame}: OUTSIDE ({next_cx:.1f}, {next_cy:.1f})")
+                #         break
+                
+                # print(f"✅ Extended {extended_count} points within stump box")
                 
                 df_export.dropna(subset=["cx", "cy"], inplace=True)
                 self.FINAL_TRAJECTORY_POINTS = df_export
 
-            
-            # if hasattr(self, "ball_detections_df") and not self.ball_detections_df.empty:
-            #     df_export = self.ball_detections_df[['frame', 'cx', 'cy']].copy()
-            #     df_export['predicted'] = 0
-                
-            #     # Get frame boundaries
-            #     pitch_frame = int(getattr(self, "PITCH_FRAME", None) or 0)
-            #     impact_frame = int(getattr(self, "IMPACT_FRAME", None) or 0)
-                
-            #     # Mark post-impact as predicted
-            #     if impact_frame:
-            #         df_export.loc[df_export["frame"] > impact_frame, "predicted"] = 1
-                
-            #     # Determine extension base (PITCH_FRAME range or full trajectory)
-            #     if pitch_frame:
-            #         candidate_frames = df_export[df_export["frame"] >= pitch_frame]
-            #     else:
-            #         candidate_frames = df_export.copy()
-                
-            #     if candidate_frames.empty:
-            #         self.FINAL_TRAJECTORY_POINTS = df_export
-            #         return
-                
-            #     # Get last point for extension
-            #     last_point = candidate_frames.iloc[-1]
-            #     last_cx, last_cy, last_frame = last_point['cx'], last_point['cy'], int(last_point['frame'])
-                
-            #     # Compute velocity
-            #     dy_per_frame = dx_per_frame = 0
-            #     if len(candidate_frames) >= 2:
-            #         recent = candidate_frames.tail(2)
-            #         dx_per_frame = recent['cx'].iloc[-1] - recent['cx'].iloc[-2]
-            #         dy_per_frame = recent['cy'].iloc[-1] - recent['cy'].iloc[-2]
-                
-            #     # --- STUMP BOUNDING BOX (2x stump width) ---
-            #     # From your stump detection code
-            #     avg_y = [((box[1] + box[3]) / 2) for box in self.DETECTED_BOXES]
-            #     sort_idx = np.argsort(avg_y)
-            #     batting_stump = self.DETECTED_BOXES[sort_idx[0]]
-                
-            #     stump_x1, stump_y1, stump_x2, stump_y2 = batting_stump
-            #     stump_center_x = (stump_x1 + stump_x2) / 2
-            #     stump_width = stump_x2 - stump_x1
-            #     stump_height = stump_y2 - stump_y1
-            #     box_width = 1.5 * stump_width  # 2x stump width
-            #     box_height = 1.5 * stump_height
-                
-            #     # Define bounding box around stump
-            #     box_left = stump_center_x - (box_width / 2)
-            #     box_right = stump_center_x + (box_width / 2)
-            #     box_top = min(stump_y1, stump_y2) - (box_height / 2)
-            #     box_bottom = max(stump_y1, stump_y2)
-                
-            #     print(f"🛡️ Stump box: x=[{box_left:.1f}, {box_right:.1f}], y=[{box_top:.1f}, {box_bottom:.1f}]")
-                
-            #     # --- EXTEND WITH BOUNDING BOX CHECK ---
-            #     extended_count = 0
-            #     for i in range(3):
-            #         next_frame = last_frame + (i + 1)
-            #         next_cx = last_cx + (dx_per_frame * (i + 1))
-            #         next_cy = last_cy + (dy_per_frame * (i + 1))
-                    
-            #         # CHECK IF POINT IS WITHIN STUMP BOX
-            #         if (box_left <= next_cx <= box_right) and (box_top <= next_cy <= box_bottom):
-            #             # Add point
-            #             new_row = pd.DataFrame({
-            #                 'frame': [next_frame], 'cx': [next_cx], 'cy': [next_cy], 'predicted': [1]
-            #             })
-            #             df_export = pd.concat([df_export, new_row], ignore_index=True)
-            #             extended_count += 1
-            #             print(f"📈 Added frame {next_frame}: ({next_cx:.1f}, {next_cy:.1f})")
-            #         else:
-            #             print(f"🛑 Stopped at frame {next_frame}: OUTSIDE box ({next_cx:.1f}, {next_cy:.1f})")
-            #             break  # Stop extending
-                
-            #     print(f"✅ Extended {extended_count}/3 points within stump box")
-                
-            #     df_export.dropna(subset=["cx", "cy"], inplace=True)
-            #     self.FINAL_TRAJECTORY_POINTS = df_export
-
                 ####### Removing extra extension points
                 df = self.FINAL_TRAJECTORY_POINTS
 
-                # rows with predicted == 1 → keep only first 3
-                pred_1_kept = df[df["predicted"] == 1].head(3)
+                # rows with predicted == 1 → keep all
+                pred_1_kept = df[df["predicted"] == 1]
                 
                 # rows with predicted == 0 → keep all
                 pred_0_kept = df[df["predicted"] == 0]
@@ -4065,22 +4310,6 @@ class LBWDetectionModel:
 
 
                 print(self.FINAL_TRAJECTORY_POINTS)
-
-
-
-                # --- Sanitize & Save CSV ---
-                # df_export.dropna(subset=["cx", "cy"], inplace=True)
-                # df_export["cx"] = df_export["cx"].clip(lower=0).round(2)
-                # df_export["cy"] = df_export["cy"].clip(lower=0).round(2)
-
-                # if not df_export.empty:
-                #     last_frame = int(df_export["frame"].iloc[-1])
-                #     print(f"🛑 CSV writing stopped at frame {last_frame} (cy={df_export['cy'].iloc[-1]})")
-                # else:
-                #     print("⚠️ No valid points after filtering!")
-
-                # self.FINAL_TRAJECTORY_POINTS = df_export
-
 
             else:
                 print("⚠️ No ball detections found — CSV not created.")
@@ -4100,9 +4329,13 @@ class LBWDetectionModel:
             # # self.smoothing_after()
             print("Smoothed FINAL_TRAJECTORY_POINTS:")
             print(self.FINAL_TRAJECTORY_POINTS)
+
+            
+
+
             ## Return Values ##
             # return self.masked_video, self.stump_img_path, self.percentageDetections, (
-            return self.masked_video, self.two_boxes_image, self.percentageDetections, (
+            return self.masked_video, self.two_boxes_image, self.percentageDetections,self.annotated_image, (
                 self.output_image_path,
                 self.output_video_path,
                 self.PITCH_FRAME,

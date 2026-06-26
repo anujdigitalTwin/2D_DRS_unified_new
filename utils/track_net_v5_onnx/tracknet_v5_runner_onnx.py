@@ -27,7 +27,7 @@ INPUT_CHANNELS = 9
 # =========================================================
 # ONNX MODEL LOADER
 # =========================================================
-def pre_load_model_onnx():
+def pre_load_model_v5_onnx():
 
     # model_path = os.path.join(
     #     "AI_models",
@@ -161,7 +161,7 @@ def collect_data_tracknet_v5_onnx(
             session,
             input_name,
             output_name
-        ) = pre_load_model_onnx()
+        ) = pre_load_model_v5_onnx()
 
     else:
 

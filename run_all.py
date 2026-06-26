@@ -2,6 +2,7 @@ import os
 import re
 import sys
 import json
+import shutil
 import datetime
 from contextlib import redirect_stdout, redirect_stderr
 from utils.runDRSPipeline import run_drs_pipeline
@@ -11,7 +12,20 @@ from utils.runDRSPipeline import run_drs_pipeline
 INPUT_DIR = "input"
 OUTPUT_BASE_DIR = "output_all"
 TEST_ALL_MODELS = True  # Set to True to test all models, False for single model
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # --------------------------------
+
+
+def copy_artifact_to_case_dir(src_path, case_dir, preferred_name):
+    """Copy an artifact into the case folder and return its repo-relative path."""
+    if not src_path or not os.path.exists(src_path):
+        return None
+
+    dest_path = os.path.join(case_dir, preferred_name or os.path.basename(src_path))
+    os.makedirs(case_dir, exist_ok=True)
+    if os.path.abspath(src_path) != os.path.abspath(dest_path):
+        shutil.copy2(src_path, dest_path)
+    return os.path.relpath(dest_path, BASE_DIR)
 
 
 def get_pairs(input_dir):
@@ -19,10 +33,11 @@ def get_pairs(input_dir):
     input_dir = os.path.abspath(input_dir)
     videos = {}
     images = {}
+    jsons = {}
 
     for f in os.listdir(input_dir):
         path = os.path.join(input_dir, f)
-        match = re.match(r"(\d{1,3})\.(mp4|jpg|jpeg|png)$", f, re.IGNORECASE)
+        match = re.match(r"(\d{1,3})\.(mp4|jpg|jpeg|png|json)$", f, re.IGNORECASE)
         if not match:
             continue
         num, ext = match.groups()
@@ -30,18 +45,20 @@ def get_pairs(input_dir):
             videos[num] = path
         elif ext.lower() in ['jpg', 'jpeg','png']:
             images[num] = path
+        elif ext.lower() == "json":
+            jsons[num] = path
 
     pairs = []
     for num in sorted(videos.keys(), key=lambda x: int(x)):
         if num in images:
-            pairs.append((os.path.abspath(videos[num]), os.path.abspath(images[num]), num))
+            pairs.append((os.path.abspath(videos[num]), os.path.abspath(images[num]), os.path.abspath(jsons[num]) if num in jsons else None, num))
         else:
             print(f"[skip] Missing .jpg for video {num}")
 
     return pairs
 
 
-def process_pair(video_path, image_path, num, output_dir):
+def process_pair(video_path, image_path, json_path, num, output_dir):
     """Run DRS pipeline for a single (video, image) pair with UTF-8 log redirection."""
     pair_output_dir = os.path.join(output_dir, f"case_{num}")
     os.makedirs(pair_output_dir, exist_ok=True)
@@ -54,7 +71,8 @@ def process_pair(video_path, image_path, num, output_dir):
 
             print(f"[start] case {num}")
             print(f"Video: {video_path}")
-            print(f"Image: {image_path}\n")
+            print(f"Image: {image_path}")
+            print(f"JSON: {json_path}\n")
 
             if not os.path.exists(video_path):
                 print(f"[error] Video not found: {video_path}")
@@ -62,12 +80,26 @@ def process_pair(video_path, image_path, num, output_dir):
             if not os.path.exists(image_path):
                 print(f"[error] Image not found: {image_path}")
                 return None
+            if json_path and not os.path.exists(json_path):
+                print(f"[warn] JSON not found: {json_path} (continuing without it)")
+                batsman_side = True
+                ACTUAL_PITCH_FRAME = None
+                ACTUAL_IMPACT_FRAME = None
+                ACTUAL_FULL_TOSS_FLAG = False
+            else:
+                print(f"JSON found: {json_path}")
+                with open(json_path, "r") as file:
+                    data = json.load(file)
+                    BATSMAN_SIDE = data.get("BATSMAN_SIDE", "unknown")
+                    ACTUAL_PITCH_FRAME = data.get("ACTUAL_PITCH_FRAME")
+                    ACTUAL_IMPACT_FRAME = data.get("ACTUAL_IMPACT_FRAME")
+                    ACTUAL_FULL_TOSS_FLAG = data.get("FULL_TOSS", False)
 
             # Get results from all models or best model
             results = run_drs_pipeline(
                 input_video_path=video_path,
                 stump_img_path=image_path,
-                batsman_side=True,
+                batsman_side=BATSMAN_SIDE,
                 umpiresCall=0,
                 #reviewer=1,
                 return_all=TEST_ALL_MODELS
@@ -75,25 +107,48 @@ def process_pair(video_path, image_path, num, output_dir):
             if TEST_ALL_MODELS:
                 metadata = {}
                 for modelname, model_result in results.items():  # ✅ Unpack dict: modelname -> [video, percent, time]
-                    if len(model_result) == 4:  # Error: [None, None, None, "error msg"]
-                        _, _, _, errormsg = model_result
+                    if len(model_result) == 9:  # Error: [None, None, None, "error msg"]
+                        _, _, _, _, _, _, _, _, errormsg = model_result
                         print(f"error {modelname} failed: {errormsg}")
                         metadata[modelname] = {
                             "video": None,
                             "detectionpercent": None,
                             "timetaken": None,
+                            "annotated_image": None,
+                            "DETECTED_PITCH_FRAME": None,
+                            "DETECTED_IMPACT_FRAME": None,
+                            "FULL_TOSS_FLAG": None,
+                            "ACTUAL_PITCH_FRAME": ACTUAL_PITCH_FRAME if ACTUAL_PITCH_FRAME is not None else None,
+                            "ACTUAL_IMPACT_FRAME": ACTUAL_IMPACT_FRAME if ACTUAL_IMPACT_FRAME is not None else None,
+                            "ACTUAL_FULL_TOSS_FLAG": ACTUAL_FULL_TOSS_FLAG if ACTUAL_FULL_TOSS_FLAG is not None else None,
+                            "CORRECT_PITCH_FRAME": None if ACTUAL_PITCH_FRAME is None else (DETECTED_PITCH_FRAME - ACTUAL_PITCH_FRAME)==0 if DETECTED_PITCH_FRAME is not None else None,
+                            "CORRECT_IMPACT_FRAME": None if ACTUAL_IMPACT_FRAME is None else (DETECTED_IMPACT_FRAME - ACTUAL_IMPACT_FRAME)==0 if DETECTED_IMPACT_FRAME is not None else None,
+                            "model_log_file": None,
                             "error": errormsg
                         }
                     else:  # Success: [videofile, percent, timetaken]
-                        videofile, percent, timetaken = model_result
+                        videofile, percent, timetaken, annotated_image, DETECTED_PITCH_FRAME, DETECTED_IMPACT_FRAME, FULL_TOSS_FLAG, log_file = model_result
                         if videofile and os.path.exists(videofile):
                             newoutputpath = os.path.join(pair_output_dir, f"output{modelname}.mp4")
                             os.replace(videofile, newoutputpath)
+                            annotated_dest = copy_artifact_to_case_dir(annotated_image, pair_output_dir, f"annotated_{modelname}.jpg")
+                            model_log_dest = copy_artifact_to_case_dir(log_file, pair_output_dir, f"model_{modelname}.log")
                             print(f"done {modelname} output saved to {newoutputpath}")
                             metadata[modelname] = {
                                 "video": f"output{modelname}.mp4",
                                 "detection_percent": float(percent),
-                                "time_taken": round(timetaken, 3)
+                                "time_taken": round(timetaken, 3),
+                                "annotated_image": annotated_dest,
+                                "DETECTED_PITCH_FRAME": DETECTED_PITCH_FRAME,
+                                "DETECTED_IMPACT_FRAME": DETECTED_IMPACT_FRAME,
+                                "FULL_TOSS_FLAG": FULL_TOSS_FLAG,
+                                "ACTUAL_PITCH_FRAME": ACTUAL_PITCH_FRAME if ACTUAL_PITCH_FRAME is not None else None,
+                                "ACTUAL_IMPACT_FRAME": ACTUAL_IMPACT_FRAME if ACTUAL_IMPACT_FRAME is not None else None,
+                                "ACTUAL_FULL_TOSS_FLAG": ACTUAL_FULL_TOSS_FLAG if ACTUAL_FULL_TOSS_FLAG is not None else None,
+                                "CORRECT_PITCH_FRAME": None if ACTUAL_PITCH_FRAME is None else (DETECTED_PITCH_FRAME - ACTUAL_PITCH_FRAME)==0 if DETECTED_PITCH_FRAME is not None else None,
+                                "CORRECT_IMPACT_FRAME": None if ACTUAL_IMPACT_FRAME is None else (DETECTED_IMPACT_FRAME - ACTUAL_IMPACT_FRAME)==0 if DETECTED_IMPACT_FRAME is not None else None,
+                                "model_log_file": model_log_dest,
+                                "log_file": os.path.relpath(log_file_path, BASE_DIR)
                             }
                         else:
                             print(f"warn Output not found for model {modelname}")
@@ -101,6 +156,16 @@ def process_pair(video_path, image_path, num, output_dir):
                                 "video": None,
                                 "detection_percent": None if percent is None else float(percent),
                                 "time_taken": round(timetaken, 3) if timetaken else None,
+                                "annotated_image": None,
+                                "DETECTED_PITCH_FRAME": None if DETECTED_PITCH_FRAME is None else DETECTED_PITCH_FRAME,
+                                "DETECTED_IMPACT_FRAME": None if DETECTED_IMPACT_FRAME is None else DETECTED_IMPACT_FRAME,
+                                "FULL_TOSS_FLAG": None if FULL_TOSS_FLAG is None else FULL_TOSS_FLAG,
+                                "ACTUAL_PITCH_FRAME": ACTUAL_PITCH_FRAME if ACTUAL_PITCH_FRAME is not None else None,
+                                "ACTUAL_IMPACT_FRAME": ACTUAL_IMPACT_FRAME if ACTUAL_IMPACT_FRAME is not None else None,
+                                "ACTUAL_FULL_TOSS_FLAG": ACTUAL_FULL_TOSS_FLAG if ACTUAL_FULL_TOSS_FLAG is not None else None,
+                                "CORRECT_PITCH_FRAME": None if ACTUAL_PITCH_FRAME is None else (DETECTED_PITCH_FRAME - ACTUAL_PITCH_FRAME)==0 if DETECTED_PITCH_FRAME is not None else None,
+                                "CORRECT_IMPACT_FRAME": None if ACTUAL_IMPACT_FRAME is None else (DETECTED_IMPACT_FRAME - ACTUAL_IMPACT_FRAME)==0 if DETECTED_IMPACT_FRAME is not None else None,
+                                "model_log_file": None if log_file_path is None else log_file_path,
                                 "error": "Output not found"
                             }
                 
@@ -190,11 +255,17 @@ def main():
     print(f"Results will be saved to: {output_dir}")
     print("Running sequentially...\n")
 
-    for video_path, image_path, num in pairs:
+    for video_path, image_path, json_path, num in pairs:
         print("################################################################")
         print(f"→ Running case {num} ...")
         print("################################################################")
-        process_pair(video_path, image_path, num, output_dir)
+        print(f"Input video: {video_path}")
+        print(f"Input image: {image_path}")
+        if json_path:
+            print(f"Input JSON: {json_path}")
+        else:
+            print("Input JSON: None")
+        process_pair(video_path, image_path, json_path, num, output_dir)
 
     print(f"\n✅ All pipelines completed.\nOutputs saved in: {output_dir}")
 
