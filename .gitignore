@@ -34,3 +34,4 @@ rsync_tracknet_retry*.log
 cuda-keyring_1.1-1_all.deb*
 1
 test.py*
+dist/
