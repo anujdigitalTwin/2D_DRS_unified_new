@@ -1315,9 +1315,12 @@ def detect_pitch_and_impact(
             #         print("Primary Impact Detected at:", frames[impact_idx])
             #         break
             for i in range(start_checking, len(df)):
-                if (df['dy'][i - 1] < 0 and df['dy'][i] > 0) or (df['dx'][i - 1] * df['dx'][i] < 0):
+                if (df['dy'][i - 1] < 0 and df['dy'][i] > 0) or (df['dx'][i - 1] * df['dx'][i] < 0) or (df['dx'][i - 1] > 0 and df['dx'][i] == 0):
                     print(f"Sign change detected at index {i}: dy {df['dy'][i-1]:.1f}→{df['dy'][i]:.1f}, dx {df['dx'][i-1]:.1f}→{df['dx'][i]:.1f}")
-                    impact_idx = i #+ 1                   # timestamp at last negative sample (index i)
+                    impact_idx = i#+ 1                   # timestamp at last negative sample (index i)
+                    if abs(df['dx'][impact_idx]) > 50 or abs(df['dy'][impact_idx]) > 50:
+                        impact_idx = i - 1
+                        print(f"Large jump detected at impact_idx {impact_idx}, adjusting to previous frame.")
                     print("Primary Impact Detected at:", frames[impact_idx])
                     break
             # SECONDARY: if no sign-change, use validated candidates after stabilized period
@@ -4050,13 +4053,13 @@ class LBWDetectionModel:
 
 
             ################## Trajectory Extension ########################################################
-            def predict_ca_next_points(frames_df, future_frames):
+            def predict_ca_next_points(frames_df, future_frames, max_extension):
 
                 train_f = frames_df["frame"].values.astype(float)
                 train_x = frames_df["cx"].values.astype(float)
                 train_y = frames_df["cy"].values.astype(float)
 
-                if len(train_f) < 3:
+                if max_extension < 3:#len(train_f) < 3:
                     print(f"📈 Using LINEAR extension ({len(train_f)} points)")
                     px = np.polyfit(train_f, train_x, 1)
                     py = np.polyfit(train_f, train_y, 1)
@@ -4153,7 +4156,8 @@ class LBWDetectionModel:
 
                 pred_x, pred_y = predict_ca_next_points(
                     candidate_frames,
-                    future_frames
+                    future_frames,
+                    max_extension
                 )
 
                 extended_count = 0
