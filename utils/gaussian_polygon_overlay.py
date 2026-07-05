@@ -137,7 +137,11 @@ def draw_gaussian_polygon(
         pts = pts.reshape(-1, 2)
 
     img_h, img_w = bgr_img.shape[:2]
+    scale_x = img_w / 1280.0
+    scale_y = img_h / 720.0
 
+    sigma_x *= scale_x
+    sigma_y *= scale_y
     # ------------------------------------------------------------------ #
     # 1. Build polygon mask (uint8, same size as image)                   #
     # ------------------------------------------------------------------ #
@@ -270,7 +274,9 @@ def draw_centered_text(
     ty = center_y + th // 2
     cv2.putText(bgr_img, text, (tx, ty), font, font_scale, color, thickness, cv2.LINE_AA)
     return bgr_img
-
+import cv2
+import numpy as np
+from typing import Tuple, Optional
 
 def draw_zone_text(
     bgr_img: np.ndarray,
@@ -279,65 +285,40 @@ def draw_zone_text(
     center_y: int,
     box_w: int,
     box_h: int,
-    text_alpha: float = 0.85,
+    text_alpha: float = 1,
     font: int = cv2.FONT_HERSHEY_DUPLEX,
     color: Tuple[int, int, int] = (255, 255, 255),
     margin_px: int = 6,
+    zone_pts: Optional[np.ndarray] = None,
+    SS: int = 4,
+    pitch_free_pct: float = 0.6
 ) -> np.ndarray:
     """
-    Draw a zone label that is:
-      • ALL CAPS
-      • Right-aligned within the polygon's right edge (right_x)
-      • Font scale proportional to the zone box height → smaller zones = smaller text
-      • Semi-transparent (text_alpha in [0,1]; 0=invisible, 1=opaque)
-      • Auto word-wrap to sentence case when the single-line text is too wide
-
-    Algorithm
-    ---------
-    1. Derive font_scale from box_h so every zone's text height is ~30 % of its band.
-    2. Try the full label in CAPS on one line; measure its pixel width.
-    3. If it fits inside box_w with a small margin → render right-aligned in CAPS.
-    4. Otherwise switch to Sentence Case and split into ≤2 lines at the last space
-       before overflow, keeping each line ≤ box_w.
-    5. Render onto a temporary canvas the same size as bgr_img, then alpha-composite
-       only the bounding rectangle of the text back onto the real image — zero-copy
-       for all pixels outside the text area.
-
-    Parameters
-    ----------
-    right_x    : x-pixel of the right edge of the polygon (top row).
-    center_y   : vertical centre of the zone band.
-    box_w      : width of the zone band in pixels (for overflow test).
-    box_h      : height of the zone band in pixels (drives font scale).
-    text_alpha : opacity of the text [0..1].
-    margin_px  : horizontal gap between text and the right polygon edge.
+    Draw a zone label with perspective warp so it appears to lie flat on the pitch.
     """
-
     img_h, img_w = bgr_img.shape[:2]
 
     # ------------------------------------------------------------------ #
-    # 1. Adaptive font scale: text height ≈ 28 % of zone band height      #
-    #    Clamp to [0.28, 0.80] so it never becomes unreadably tiny/huge.  #
+    # 1. Adaptive font scale                                             #
     # ------------------------------------------------------------------ #
-    raw_scale = box_h * 0.28 / 20.0   # cv2 unit height ≈ 20 px at scale=1.0
-    font_scale = float(np.clip(raw_scale, 0.28, 0.80))
-    thickness = max(1, int(font_scale * 1.6))
+    raw_scale = box_h * 0.05 / 20.0
+    font_scale = float(np.clip(raw_scale, 0.05, 0.80)) * SS
+    thickness = max(1, int(font_scale * 1.1))
 
     # ------------------------------------------------------------------ #
-    # 2. Decide label text: CAPS single line, or sentence-case word-wrap  #
+    # 2. Decide label: CAPS single-line, or sentence-case word-wrap       #
     # ------------------------------------------------------------------ #
     caps_label = label.upper()
     (tw, th), baseline = cv2.getTextSize(caps_label, font, font_scale, thickness)
 
-    usable_w = box_w - 2 * margin_px
-
+    usable_w = int(box_w * (1 - pitch_free_pct)) - 2 * margin_px
+    usable_h = int(box_h * (1 - pitch_free_pct)) - 2 * margin_px
+    
     if tw <= usable_w:
-        # Single-line CAPS fits
         lines = [caps_label]
     else:
-        # Sentence case + word wrap into ≤2 lines
-        # Sentence case: capitalise first letter of the whole string
-        sc_label = label[0].upper() + label[1:].lower() if len(label) > 1 else label.upper()
+        # sc_label = label[0].upper() + label[1:].lower() if len(label) > 1 else label.upper()
+        sc_label = label.upper()
         words = sc_label.split()
         lines = []
         current = ""
@@ -350,73 +331,146 @@ def draw_zone_text(
                 if current:
                     lines.append(current)
                 current = word
-                if len(lines) >= 1:   # cap at 2 lines
-                    # Append remainder regardless of width
+                if len(lines) >= 2:  # FIXED: Changed from >= 1 to fill out line 2 properly
                     break
-        if current:
+        if current and len(lines) < 2:
             lines.append(current)
-        # If still only one line after wrapping (no spaces), truncate with ellipsis
         if not lines:
             lines = [sc_label]
 
     # ------------------------------------------------------------------ #
-    # 3. Compute bounding rect for the text block (for alpha compositing) #
+    # 3. Render text onto a flat canvas                                  #
     # ------------------------------------------------------------------ #
-    line_gap = int(th * 0.35)
-    total_h = len(lines) * th + (len(lines) - 1) * line_gap + baseline
-    # Topmost y of text block (vertically centred in the band)
-    block_top_y = center_y - total_h // 2
+    line_gap = int(th * 0.35) 
+    pad = max(4, int(font_scale * 6))  
 
-    # Widest line — needed to define the composite rect
-    max_tw = max(
-        cv2.getTextSize(ln, font, font_scale, thickness)[0][0] for ln in lines
-    )
-
-    # Right-aligned: rightmost pixel of text = right_x - margin_px
-    text_right = right_x - margin_px
-    text_left  = text_right - max_tw
-
-    # Clamp rect to image
-    rect_x1 = max(0, text_left - 2)
-    rect_x2 = min(img_w - 1, text_right + 2)
-    rect_y1 = max(0, block_top_y - 2)
-    rect_y2 = min(img_h - 1, block_top_y + total_h + 2)
-
-    if rect_x2 <= rect_x1 or rect_y2 <= rect_y1:
-        return bgr_img   # off-screen — skip
-
-    # ------------------------------------------------------------------ #
-    # 4. Draw text onto a temporary patch, then alpha-blend patch in      #
-    # ------------------------------------------------------------------ #
-    patch_h = rect_y2 - rect_y1
-    patch_w = rect_x2 - rect_x1
-
-    # Copy the ROI from the real image
-    roi = bgr_img[rect_y1:rect_y2, rect_x1:rect_x2].copy()
-    text_canvas = roi.copy()   # draw text here first
+    max_tw = max(cv2.getTextSize(ln, font, font_scale, thickness)[0][0] for ln in lines)
+    canvas_w = max_tw + 2 * pad
+    canvas_h = len(lines) * th + (len(lines) - 1) * line_gap + baseline + 2 * pad
+    
+    alpha_canvas = np.zeros((canvas_h, canvas_w), np.uint8)
+    text_canvas = np.zeros((canvas_h, canvas_w, 3), np.uint8)
 
     for i, line in enumerate(lines):
         (lw, _), _ = cv2.getTextSize(line, font, font_scale, thickness)
-        # Right-align each line individually
-        lx = (text_right - rect_x1) - lw          # local x inside patch
-        ly = (block_top_y - rect_y1) + i * (th + line_gap) + th   # local y (baseline)
-        ly = max(th, min(patch_h - 1, ly))
+        lx = canvas_w - pad - lw
+        ly = pad + i * (th + line_gap) + th
+        ly = max(th, min(canvas_h - 1, ly))
         lx = max(0, lx)
 
-        # Thin dark outline for legibility on any background
+        # Dark outline for legibility
         cv2.putText(text_canvas, line, (lx, ly), font, font_scale,
                     (0, 0, 0), thickness + 1, cv2.LINE_AA)
         cv2.putText(text_canvas, line, (lx, ly), font, font_scale,
                     color, thickness, cv2.LINE_AA)
+        
+        # FIXED: Draw outline and text on single-channel mask canvas using scalar 255
+        cv2.putText(alpha_canvas, line, (lx, ly), font, font_scale,
+                    255, thickness + 1, cv2.LINE_AA)
+        cv2.putText(alpha_canvas, line, (lx, ly), font, font_scale,
+                    255, thickness, cv2.LINE_AA)
 
-    # Alpha-blend: out = α·text_canvas + (1-α)·roi
-    blended = (text_alpha * text_canvas.astype(np.float32)
-               + (1.0 - text_alpha) * roi.astype(np.float32))
-    bgr_img[rect_y1:rect_y2, rect_x1:rect_x2] = np.clip(blended, 0, 255).astype(np.uint8)
+    # ------------------------------------------------------------------ #
+    # 4a. PERSPECTIVE WARP path (when zone_pts supplied)                  #
+    # ------------------------------------------------------------------ #
+    if zone_pts is not None:
+        pts = np.asarray(zone_pts, dtype=np.int32).reshape(-1, 2)
+        h_src, w_src = text_canvas.shape[:2]
+        src_pts = np.float32([
+            [0,     0     ],   
+            [w_src, 0     ],   
+            [w_src, h_src ],   
+            [0,     h_src ],   
+        ])
+
+        inset_x = int(box_w * 0.04)
+        inset_y = int(box_h * 0.06)
+
+        # tl = pts[0].astype(np.float32) + np.float32([ inset_x,  inset_y])
+        # tr = pts[1].astype(np.float32) + np.float32([-inset_x,  inset_y])
+        # br = pts[2].astype(np.float32) + np.float32([-inset_x, -inset_y])
+        # bl = pts[3].astype(np.float32) + np.float32([ inset_x, -inset_y])
+        # Linear interpolate to find the 60% mark along the top and bottom lines of the zone
+        top = pts[0] + pitch_free_pct * (pts[1] - pts[0])
+        bottom = pts[3] + pitch_free_pct * (pts[2] - pts[3])
+
+        # Shift the destination Left corners to start at the 60% mark instead of 0%
+        tl = top.astype(np.float32) + np.float32([ inset_x,  inset_y])
+        tr = pts[1].astype(np.float32) + np.float32([-inset_x,  inset_y])
+        br = pts[2].astype(np.float32) + np.float32([-inset_x, -inset_y])
+        bl = bottom.astype(np.float32) + np.float32([ inset_x, -inset_y])
+        dst_pts = np.float32([tl, tr, br, bl])
+
+        M = cv2.getPerspectiveTransform(src_pts, dst_pts)
+        warped_rgb = cv2.warpPerspective(text_canvas, M, (img_w, img_h),
+                                         flags=cv2.INTER_LINEAR,
+                                         borderMode=cv2.BORDER_CONSTANT,
+                                         borderValue=(0, 0, 0))
+        warped_alpha = cv2.warpPerspective(alpha_canvas, M, (img_w, img_h),
+                                           flags=cv2.INTER_LINEAR,
+                                           borderMode=cv2.BORDER_CONSTANT,
+                                           borderValue=(0, 0, 0))
+
+        mask = warped_alpha.astype(np.float32) / 255.0
+        mask_3 = mask[:, :, np.newaxis]        
+
+        ys, xs = np.where(mask > 0)
+        if ys.size == 0:
+            return bgr_img   
+
+        ry1, ry2 = int(ys.min()), int(ys.max()) + 1
+        rx1, rx2 = int(xs.min()), int(xs.max()) + 1
+
+        roi      = bgr_img[ry1:ry2, rx1:rx2].astype(np.float32)
+        w_patch  = warped_rgb [ry1:ry2, rx1:rx2].astype(np.float32)
+        m_patch  = mask_3 [ry1:ry2, rx1:rx2]
+
+        alpha = m_patch * text_alpha
+        blended = alpha * w_patch + (1 - alpha) * roi
+        bgr_img[ry1:ry2, rx1:rx2] = np.clip(blended, 0, 255).astype(np.uint8)
+
+        return bgr_img
+
+    # ------------------------------------------------------------------ #
+    # 4b. FLAT FALLBACK path (no zone_pts — original behaviour)          #
+    # ------------------------------------------------------------------ #
+    block_top_y = center_y - canvas_h // 2
+    text_right = right_x - margin_px
+    text_left  = text_right - max_tw
+
+    # FIXED: Compute target anchoring coordinates for the entire canvas block
+    c_x1 = text_left - pad
+    c_y1 = block_top_y
+    c_x2 = c_x1 + canvas_w
+    c_y2 = c_y1 + canvas_h
+
+    # Clamp bounding areas to screen space boundaries safely
+    img_x1 = max(0, c_x1)
+    img_y1 = max(0, c_y1)
+    img_x2 = min(img_w, c_x2)
+    img_y2 = min(img_h, c_y2)
+
+    if img_x2 <= img_x1 or img_y2 <= img_y1:
+        return bgr_img
+
+    # FIXED: Find exact corresponding slicing offsets relative to the canvas coordinate origin
+    canvas_x1 = img_x1 - c_x1
+    canvas_y1 = img_y1 - c_y1
+    canvas_x2 = canvas_x1 + (img_x2 - img_x1)
+    canvas_y2 = canvas_y1 + (img_y2 - img_y1)
+
+    # Slice clean regions
+    c_crop = text_canvas[canvas_y1:canvas_y2, canvas_x1:canvas_x2].astype(np.float32)
+    a_crop = (alpha_canvas[canvas_y1:canvas_y2, canvas_x1:canvas_x2].astype(np.float32) / 255.0)[:, :, np.newaxis]
+
+    roi = bgr_img[img_y1:img_y2, img_x1:img_x2].astype(np.float32)
+    
+    # FIXED: Blend strictly where text/outlines exist using the localized alpha mask
+    alpha = a_crop * text_alpha
+    blended = alpha * c_crop + (1.0 - alpha) * roi
+    bgr_img[img_y1:img_y2, img_x1:img_x2] = np.clip(blended, 0, 255).astype(np.uint8)
 
     return bgr_img
-
-
 
 # ---------------------------------------------------------------------------
 # Distance-transform alternative  (for reference / comparison)
@@ -506,7 +560,7 @@ if __name__ == "__main__":
     }
 
     # ---- Create synthetic image ------------------------------------------
-    H, W = 720, 1280
+    H, W = 1440, 2560
     bgr_img = np.full((H, W, 3), 60, dtype=np.uint8)   # dark grey background
 
     # ---- Build five trapezoidal zones (simplified geometry) --------------
@@ -550,8 +604,8 @@ if __name__ == "__main__":
         draw_gaussian_polygon(
             bgr_img, pts,
             color=color,
-            sigma_x=150,
-            sigma_y=80,
+            # sigma_x=150,
+            # sigma_y=80,
             peak_alpha=200,
             anchor="top_center",
             # cache=cache,    # pass cache for repeated same-resolution calls
