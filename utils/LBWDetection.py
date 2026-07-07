@@ -225,7 +225,7 @@ def robust_scale(data, method='mad', constant=1.4826):
     return mad(data)  # Fallback
 
 @handle_exception_and_logging
-def remove_outliers_kalman_mahalanobis(df, thresh=8.0, min_points=5):
+def remove_outliers_kalman_mahalanobis(df, thresh=12.0, min_points=5):
     """
     Fixed version: Proper Kalman smoothing + Mahalanobis on residuals.
     """
@@ -275,6 +275,73 @@ def remove_outliers_kalman_mahalanobis(df, thresh=8.0, min_points=5):
     print(f"Max Mahalanobis: {mahal_dist.max():.2f}")
     
     return df_clean, ~outlier_mask
+
+@handle_exception_and_logging
+def remove_interpolation_outliers(
+    df,
+    residual_factor=2.5,
+    min_residual=15,
+):
+    """
+    Removes trajectory points that deviate strongly from the interpolation
+    between their neighbors.
+
+    Parameters
+    ----------
+    df : DataFrame
+        Must contain ['frame', 'cx', 'cy'].
+    residual_factor : float
+        Residual must exceed this multiple of the local segment length.
+    min_residual : float
+        Absolute minimum residual (pixels).
+
+    Returns
+    -------
+    filtered_df : DataFrame
+    removed_df : DataFrame
+    """
+
+    df = df.sort_values("frame").reset_index(drop=True).copy()
+
+    remove_idx = []
+
+    for i in range(1, len(df) - 1):
+
+        p0 = df.loc[i - 1]
+        p1 = df.loc[i]
+        p2 = df.loc[i + 1]
+
+        f0, f1, f2 = p0.frame, p1.frame, p2.frame
+
+        # Skip duplicate frames
+        if f2 == f0:
+            continue
+
+        # interpolation weight according to frame number
+        t = (f1 - f0) / (f2 - f0)
+
+        expected_x = p0.cx + t * (p2.cx - p0.cx)
+        expected_y = p0.cy + t * (p2.cy - p0.cy)
+
+        residual = np.hypot(
+            p1.cx - expected_x,
+            p1.cy - expected_y,
+        )
+
+        local_motion = np.hypot(
+            p2.cx - p0.cx,
+            p2.cy - p0.cy,
+        )
+
+        threshold = max(min_residual, residual_factor * local_motion)
+
+        if residual > threshold:
+            remove_idx.append(i)
+
+    removed_df = df.loc[remove_idx].copy()
+    filtered_df = df.drop(remove_idx).reset_index(drop=True)
+
+    return filtered_df, removed_df
 
 from scipy.optimize import curve_fit
 from scipy.stats import pearsonr, median_abs_deviation
@@ -1108,7 +1175,13 @@ def detect_pitch_and_impact(
     df['dx'] = df['cx'].astype(float).diff()
     df['dy'] = df['cy'].astype(float).diff()
     df['speed'] = np.sqrt(df['dx'].fillna(0)**2 + df['dy'].fillna(0)**2)
-    
+    df['angle'] = np.degrees(np.arctan2(df['dy'], df['dx']))
+    df['angle_change'] = df['angle'].diff()
+
+    # Normalize to [-180, 180]
+    df['angle_change'] = (df['angle_change'] + 180) % 360 - 180
+    df['angle_change'] = df['angle_change'].shift(-1)
+
     # Robust threshold (MAD)
     speed_med = df['speed'].median()
     speed_mad = np.median(np.abs(df['speed'] - speed_med))
@@ -1214,11 +1287,40 @@ def detect_pitch_and_impact(
             pitch_idx = None
             is_full_toss = True
 
+    ## Pitch Re-check
+    if abs(df.loc[df.index == pitch_idx]["angle_change"].values[0]) > 90:
+        df_pitch_check = df.loc[df.index < pitch_idx]
+        print("df_pitch_check:", df_pitch_check)
+        # df_pitch_check,_ = remove_motion_outliers(df_pitch_check)
+        # print("df_pitch_check:", df_pitch_check)
+        # sorted_df_pitch_check = df_pitch_check.sort_values(by="angle_change", ascending=False)
+        for idx, row in df_pitch_check.iterrows():
+            if abs(row["angle_change"]) > abs(df.loc[df.index == pitch_idx]["angle_change"].values[0]):
+                pitch_idx = idx
+                print(f"Pitch index updated to {pitch_idx} based on angular change")
+                break
+
+
+
     if pitch_idx:
         pitching_frame = int(frames[pitch_idx])
     else:
         pitching_frame = None
+    mask = df.index >= pitch_idx
 
+    segment = df.loc[mask].copy()
+
+    new_df, repaired_pts, old_score, new_score = greedy_repair_trajectory(
+        segment,
+        min_improvement=0.05,
+    )
+
+    # Update only the repaired columns
+    df.loc[mask, ["cx", "cy"]] = new_df[["cx", "cy"]].values
+
+    print(f"Original score : {old_score:.3f}")
+    print(f"Final score    : {new_score:.3f}")
+    print("Repaired rows  :", repaired_pts)
     # ------------------------------
     # 4. Pitch confidence
     # ------------------------------
@@ -1306,6 +1408,19 @@ def detect_pitch_and_impact(
                 impact_idx = post2[0] if post2 else None
 
         elif impact_mode == "bat":
+            # New Check: For Angular change
+            if impact_idx is None:
+                df_check = df.loc[df.index >= start_checking]
+                print(df_check)
+                df_check = df_check.loc[(abs(df_check['angle_change']) > 20)] 
+                print("df_check:", df_check)
+
+                if not df_check.empty:
+                    # impact_idx = df_check['angle_change'].idxmax()
+                    impact_idx = df_check.index[0]
+                    impact_detection_method="angular"
+                    print("Angular Impact Detected at:", frames[impact_idx])
+
             # print(frames, np.diff(frames), cx, cy, vx, vy, jerk)
             # PRIMARY: kinematic sign-change (choose last negative before sign change)
             # for i in range(start_checking, len(vy)):
@@ -1314,15 +1429,21 @@ def detect_pitch_and_impact(
             #         impact_idx = i #+ 1                   # timestamp at last negative sample (index i)
             #         print("Primary Impact Detected at:", frames[impact_idx])
             #         break
-            for i in range(start_checking, len(df)):
-                if (df['dy'][i - 1] < 0 and df['dy'][i] > 0) or (df['dx'][i - 1] * df['dx'][i] < 0) or (df['dx'][i - 1] > 0 and df['dx'][i] == 0):
-                    print(f"Sign change detected at index {i}: dy {df['dy'][i-1]:.1f}→{df['dy'][i]:.1f}, dx {df['dx'][i-1]:.1f}→{df['dx'][i]:.1f}")
-                    impact_idx = i#+ 1                   # timestamp at last negative sample (index i)
-                    if abs(df['dx'][impact_idx]) > 50 or abs(df['dy'][impact_idx]) > 50:
-                        impact_idx = i - 1
-                        print(f"Large jump detected at impact_idx {impact_idx}, adjusting to previous frame.")
-                    print("Primary Impact Detected at:", frames[impact_idx])
-                    break
+            if impact_idx is None:
+                for i in range(start_checking, len(df)):
+                    if (df['dy'][i - 1] < 0 and df['dy'][i] > 0) or (df['dx'][i - 1] * df['dx'][i] < 0) :
+                        print(f"Sign change detected at index {i}: dy {df['dy'][i-1]:.1f}→{df['dy'][i]:.1f}, dx {df['dx'][i-1]:.1f}→{df['dx'][i]:.1f}")
+                        impact_idx = i#+ 1                   # timestamp at last negative sample (index i)
+                        if (df['dx'][i - 1] > 0 and df['dx'][i] == 0):
+                            impact_idx = i - 1
+                        if abs(df['dx'][impact_idx]) > 50 or abs(df['dy'][impact_idx]) > 50:
+                            impact_idx = i - 1
+                            print(f"Large jump detected at impact_idx {impact_idx}, adjusting to previous frame.")
+                        print("Primary Impact Detected at:", frames[impact_idx])
+                        break
+                
+
+
             # SECONDARY: if no sign-change, use validated candidates after stabilized period
             if impact_idx is None and stable_idx is not None:
                 post = [c for c in validated_candidates if c >= stable_idx]
@@ -1420,12 +1541,19 @@ def detect_pitch_and_impact(
             print("No impact detected, defaulting to pitching frame")
             impact_frame = pitching_frame
 
+    # 10. Seaming detection
+    if df['dx'].mean() > 0:
+        seaming = True # Seaming (moving right)
+    else:
+        seaming = False # Seaming (moving left)
+
     return {
         "pitching_frame": pitching_frame,
         "impact_frame": impact_frame,
         "is_full_toss": is_full_toss,
         #"pitch_confidence": pitch_confidence,
         "dynamic_threshold": dynamic_threshold,
+        "seaming": seaming
     }
 
 
@@ -1436,9 +1564,219 @@ def _empty_result():
         "is_full_toss": False,
         "pitch_confidence": 0.0,
         "dynamic_threshold": 0.0,
+        "seaming": True # Seaming (moving right)
     }
 
+@handle_exception_and_logging
+def second_difference_energy(df, columns=("cx", "cy"), rms=False):
+    """
+    Compute second difference energy of a trajectory.
 
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        DataFrame containing trajectory columns.
+    columns : tuple[str]
+        Columns to evaluate (e.g. ("cy",), ("cx",), or ("cx", "cy")).
+    rms : bool
+        If True, return RMS of second differences instead of mean squared energy.
+
+    Returns
+    -------
+    float
+        Second difference energy (lower = smoother).
+    """
+
+    energies = []
+
+    for col in columns:
+        values = df[col].to_numpy(dtype=float)
+
+        if len(values) < 3:
+            continue
+
+        d2 = np.diff(values, n=2)
+
+        if rms:
+            energies.append(np.sqrt(np.mean(d2**2)))
+        else:
+            energies.append(np.mean(d2**2))
+
+    if not energies:
+        return np.nan
+
+    return float(np.mean(energies))
+
+
+from itertools import combinations
+# import numpy as np
+
+import numpy as np
+
+@handle_exception_and_logging
+def greedy_repair_trajectory(
+    df,
+    columns=("cx","cy",),
+    rms=False,
+    protect_endpoints=True,
+    min_improvement=0.05,
+    max_repairs=None,
+):
+    """
+    Iteratively repair trajectory points by replacing each candidate with the
+    mean of its neighboring points.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Must contain columns 'cx' and 'cy'.
+    columns : tuple
+        Columns used by second_difference_energy().
+    rms : bool
+        Passed to second_difference_energy().
+    protect_endpoints : bool
+        If True, first and last points are never modified.
+    min_improvement : float
+        Minimum fractional improvement required to accept a repair.
+        Example: 0.05 = 5%.
+    max_repairs : int or None
+        Maximum number of repairs. None = unlimited.
+
+    Returns
+    -------
+    repaired_df : DataFrame
+    repaired_indices : list
+        Original dataframe indices that were repaired.
+    original_score : float
+    final_score : float
+    """
+
+    repaired = df.copy()
+
+    original_score = second_difference_energy(
+        repaired,
+        columns=columns,
+        rms=rms,
+    )
+
+    current_score = original_score
+
+    repaired_indices = []
+
+    if protect_endpoints:
+        candidates = list(range(1, len(repaired) - 1))
+    else:
+        candidates = list(range(len(repaired)))
+
+    while True:
+
+        if max_repairs is not None and len(repaired_indices) >= max_repairs:
+            break
+
+        best_score = current_score
+        best_point = None
+        best_df = None
+
+        for i in candidates:
+
+            if repaired.index[i] in repaired_indices:
+                continue
+
+            test = repaired.copy()
+
+            prev = repaired.iloc[i - 1][["cx", "cy"]].to_numpy(dtype=float)
+            nxt = repaired.iloc[i + 1][["cx", "cy"]].to_numpy(dtype=float)
+
+            mean = (prev + nxt) / 2.0
+
+            test.iloc[i, test.columns.get_loc("cx")] = mean[0]
+            test.iloc[i, test.columns.get_loc("cy")] = mean[1]
+
+            score = second_difference_energy(
+                test,
+                columns=columns,
+                rms=rms,
+            )
+
+            if score < best_score:
+                best_score = score
+                best_point = i
+                best_df = test
+
+        if best_point is None:
+            break
+
+        improvement = (current_score - best_score) / current_score
+
+        if improvement < min_improvement:
+            break
+
+        repaired = best_df
+        current_score = best_score
+        repaired_indices.append(repaired.index[best_point])
+
+    return (
+        repaired,
+        repaired_indices,
+        original_score,
+        current_score,
+    )
+
+@handle_exception_and_logging
+def remove_best_two_points(df,
+                           columns=("cx","cy"),
+                           protect_endpoints=True,
+                           rms=False):
+    """
+    Find the best two points to remove to minimize second difference energy.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+    columns : tuple
+        Passed to second_difference_energy().
+    protect_endpoints : bool
+        If True, first and last rows cannot be removed.
+    rms : bool
+        Passed to second_difference_energy().
+
+    Returns
+    -------
+    best_df : DataFrame
+        DataFrame with the two best points removed.
+    removed_indices : tuple
+        Original DataFrame indices that were removed.
+    original_score : float
+    best_score : float
+    """
+
+    original_score = second_difference_energy(df, columns=columns, rms=rms)
+
+    if protect_endpoints:
+        candidates = list(df.index[1:-1])
+    else:
+        candidates = list(df.index)
+
+    best_score = np.inf
+    best_pair = None
+    best_df = df.copy()
+
+    for idx1, idx2 in combinations(candidates, 2):
+
+        df_test = df.drop([idx1, idx2])
+
+        score = second_difference_energy(
+            df_test,
+            columns=columns,
+            rms=rms
+        )
+
+        if score < best_score:
+            best_score = score
+            best_pair = (idx1, idx2)
+            best_df = df_test
+
+    return best_df, best_pair, original_score, best_score
 
 @handle_exception_and_logging
 def remove_outliers_hybrid(df, xcol='cx', ycol='cy', frame_col='frame',
@@ -2505,7 +2843,7 @@ class LBWDetectionModel:
         # print(f"Pre-detection DF: {len(self.ball_detections_df)} points (smoothed)")
         #### Filter Outliers #####
         self.ball_detections_df,_ = remove_outliers_kalman_mahalanobis(self.ball_detections_df)
-        print("After Outlier removal:", self.ball_detections_df)
+        print("After Outlier removal 1:", self.ball_detections_df)
         # self.ball_detections_df = clean_tracknet_trajectory(self.ball_detections_df)
         # print("After Initial FP removal:", self.ball_detections_df)
         min_frame = int(self.ball_detections_df['frame'].min())
@@ -2528,6 +2866,7 @@ class LBWDetectionModel:
         impact_frame = detection_result['impact_frame']
         is_full_toss = detection_result['is_full_toss']
         dynamic_threshold = detection_result['dynamic_threshold']
+        self.seaming = detection_result['seaming']
         self.PITCH_FRAME = pitching_frame
         self.IMPACT_FRAME = impact_frame
         self.HITTING_FRAME = impact_frame + 2 if impact_frame else 0
@@ -2536,7 +2875,7 @@ class LBWDetectionModel:
         if pitching_frame is None and impact_frame is None:
             return (False, "Pitching or impact not detected")
         
-        print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}")
+        print(f"Detected: Pitching frame {pitching_frame}, Impact frame {impact_frame}, Full toss: {is_full_toss}, Threshold: {dynamic_threshold}, Seaming: {self.seaming}")
 
         # FIXED: Rebuild positions_per_frame: Only within span (None/empty outside [min_frame, max_frame])
         # Reset to full total_frames
@@ -2610,22 +2949,20 @@ class LBWDetectionModel:
             return (False, "Impact not detected for full toss")
 
         # FIXED: Compute temp for seaming deviation (skip for full toss or no post)
-        temp = []
-        if not is_full_toss and pitching_frame and impact_frame:
-            post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < self.total_frames and self.positions_per_frame[f-1]]
-            prev = 0
-            for pos in post_positions:
-                if pos:
-                    curr_x = pos[0][0]
-                    if prev != 0:
-                        temp.append(abs(prev - curr_x))
-                    prev = curr_x
-            self.seaming = np.mean(temp) if temp else None  # Set seaming
-        else:
-            self.seaming = None
-        print("temp", temp)
-        print("Seaming:", self.seaming)
-
+        # temp = []
+        # if not is_full_toss and pitching_frame and impact_frame:
+        #     post_positions = [self.positions_per_frame[f-1] for f in range(pitching_frame + 1, impact_frame + 1) if f-1 < self.total_frames and self.positions_per_frame[f-1]]
+        #     prev = 0
+        #     for pos in post_positions:
+        #         if pos:
+        #             curr_x = pos[0][0]
+        #             if prev != 0:
+        #                 temp.append(abs(prev - curr_x))
+        #             prev = curr_x
+        #     self.seaming = np.mean(temp) if temp else None  # Set seaming
+        # else:
+        #     self.seaming = None
+        # print("temp", temp)
         return (True, "successfully done")
 
     @handle_exception_and_logging
@@ -2800,7 +3137,7 @@ class LBWDetectionModel:
         print(f"Pre-detection DF updated: {len(df_full)} smoothed points in pre-pitch span")
 
     @handle_exception_and_logging 
-    def smoothing_after(self):
+    def smoothing_after(self, polyorder=1):
         print("Smoothing post-Pitching:",self.PITCH_FRAME)
         if self.PITCH_FRAME is not None:
             cutoff_frame1 = self.PITCH_FRAME
@@ -2866,18 +3203,18 @@ class LBWDetectionModel:
             try:
                 if len(np.unique(frames_orig)) == len(frames_orig):  # Strictly increasing
                     from scipy.interpolate import CubicSpline
-                    spline_x = CubicSpline(frames_orig, cx_orig, bc_type='natural')
-                    spline_y = CubicSpline(frames_orig, cy_orig, bc_type='natural')
+                    spline_x = PchipInterpolator(frames_orig, cx_orig)#, bc_type='natural')
+                    spline_y = PchipInterpolator(frames_orig, cy_orig)#, bc_type='natural')
                     df_full['cx'] = [spline_x(f) for f in df_full['frame']]
                     df_full['cy'] = [spline_y(f) for f in df_full['frame']]
                     print(df_full)
-                    print("CubicSpline evaluated on full span")
-                    smoothing_method = "CubicSpline"
+                    print("PchipInterpolator evaluated on full span")
+                    smoothing_method = "PchipInterpolator"
                     print(f"Smoothed within span using {smoothing_method} on {num_unique} unique original points ({span_frames - num_original} gaps filled)")
                 else:
                     raise ValueError("Frames not strictly increasing after dedup")
             except Exception as e:
-                print(f"CubicSpline fit error: {e}, falling back to linear")
+                print(f"PchipInterpolator fit error: {e}, falling back to linear")
         else:
             print(f"Insufficient unique points ({num_unique}), using linear")
         
@@ -2905,7 +3242,7 @@ class LBWDetectionModel:
         if n_points >= 5:
             from scipy.signal import savgol_filter
             window_length = min(51, n_points // 2 * 2 - 1)  # Odd window
-            polyorder = 2
+            polyorder = 1
             try:
                 df_full['cx'] = savgol_filter(df_full['cx'].values, window_length=window_length, polyorder=polyorder)
                 df_full['cy'] = savgol_filter(df_full['cy'].values, window_length=window_length, polyorder=polyorder)
@@ -4017,7 +4354,14 @@ class LBWDetectionModel:
             # print("Result:", result)total.
             if result[0] == False:
                 return result[1]
-            
+            if self.PITCH_FRAME:
+                pitch_pos = self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME][['cx', 'cy']].iloc[0].values
+                pitch_next_pos = self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME][['cx', 'cy']].iloc[0].values
+                print(f"Pitching Position: {pitch_pos}, Next Frame Position: {pitch_next_pos}")
+                if np.linalg.norm(np.array(pitch_pos) - np.array(pitch_next_pos)) < 15 and self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME].shape[0] > 2:
+                    print("Pitching position is too close to next frame. Removing next frame.")
+                    self.ball_detections_df = self.ball_detections_df[self.ball_detections_df['frame'] != self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME]['frame'].iloc[0]]
+
             #### Draw Results Pitching, Impact  ####
             self.draw_result_pitching_impact(righty)
             
@@ -4027,13 +4371,90 @@ class LBWDetectionModel:
             # self.smoothing_linear()
             
             
-            if self.PITCH_FRAME is not None and  self.ball_detections_df[self.ball_detections_df['frame'] == self.IMPACT_FRAME].index[0] - self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME].index[0] <= 2:
-                self.smoothing_linear()#self.smoothing_after1()
+            if self.PITCH_FRAME:
+                if self.ball_detections_df[self.ball_detections_df['frame'] == self.IMPACT_FRAME].index[0] - self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME].index[0] <= 2:
+                    self.smoothing_linear()#self.smoothing_after1()
             else:
-                self.smoothing_after()
-                self.find_tangent_and_fit_line2()
+                self.smoothing_after(2)
                 self.find_tangent_and_fit_line3()
+                self.find_tangent_and_fit_line2()
+                self.smoothing_after(2)
+            if self.PITCH_FRAME and self.IMPACT_FRAME and self.IMPACT_FRAME > self.PITCH_FRAME:
+                print(f"Second Difference Energy: {second_difference_energy(self.ball_detections_df[self.ball_detections_df['frame'] >= self.PITCH_FRAME][self.ball_detections_df['frame'] <= self.IMPACT_FRAME ].copy())}")
+                mask = (
+                    (self.ball_detections_df["frame"] >= self.PITCH_FRAME) &
+                    (self.ball_detections_df["frame"] <= self.IMPACT_FRAME)
+                )
+
+                segment = self.ball_detections_df.loc[mask].copy()
+
+                new_df, repaired_pts, old_score, new_score = greedy_repair_trajectory(
+                    segment,
+                    min_improvement=0.05,
+                )
+
+                # Update only the repaired columns
+                self.ball_detections_df.loc[mask, ["cx", "cy"]] = new_df[["cx", "cy"]].values
+                print(f"Original score : {old_score:.3f}")
+                print(f"Final score    : {new_score:.3f}")
+                print("Repaired rows  :", repaired_pts)
+            print(f"Ball detections after smoothing\n{(self.ball_detections_df)}")
+
+            ########### Smoothing Check ########################################################
+            shape = None
+            if self.PITCH_FRAME and self.IMPACT_FRAME and self.IMPACT_FRAME > self.PITCH_FRAME:
+                df_segment = self.ball_detections_df[
+                    (self.ball_detections_df['frame'] > self.PITCH_FRAME) & 
+                    (self.ball_detections_df['frame'] < self.IMPACT_FRAME)
+                ].copy()
+                
+                p1 = self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME][['cx', 'cy']].iloc[0].values #df_segment[['cx', 'cy']].iloc[0].values.astype(float)
+                p2 = self.ball_detections_df[self.ball_detections_df['frame'] == self.IMPACT_FRAME][['cx', 'cy']].iloc[0].values #df_segment[['cx', 'cy']].iloc[-1].values.astype(float)
+
+                # 3. Line vector (direction of the straight path)
+                line_vec = p2 - p1
+                line_len = np.linalg.norm(line_vec)
+
+                # 4. Calculate signed perpendicular distance for every point
+                # Positive = point is to the left/above the line, Negative = right/below
+                cx = df_segment['cx'].values
+                cy = df_segment['cy'].values
+
+                cross_product = (cx - p1[0]) * line_vec[1] - (cy - p1[1]) * line_vec[0]
+                if line_len == 0:
+                    signed_distances = np.zeros_like(cross_product)
+                else:
+                    signed_distances = cross_product / line_len
+
+                # 5. Calculate Mean Error
+                mean_error = np.mean(signed_distances)
+                if not self.seaming:
+                    mean_error = -mean_error  # Invert for left-handed batsman
+                # 6. Evaluate the shape based on the sign of the Mean Error
+                if np.abs(mean_error) < 1:  # Threshold close to 0
+                    shape = "Straight Line"
+                elif mean_error > 0:
+                    shape = "Convex (Curving Upward/Left)"
+                else:
+                    shape = "Concave (Curving Downward/Right)"
+
+                print(f"Mean Error: {mean_error:.4f}, Shape: {shape}")
+
+                negative_idx = df_segment.index[signed_distances <= 0]
+
+                self.ball_detections_df = self.ball_detections_df.drop(index=negative_idx)
+                print(f"Removed {(negative_idx)} points that were on the 'wrong' side of the line based on Mean Error.")
+
+            if shape and shape == "Concave (Curving Downward/Right)" or shape == "Straight Line" or not righty:
+                self.smoothing_linear()
+            #####################################################################################
+
+
+
+
+
             ############## Ball Length ########################################################
+            self.frames_to_wicket = None
             if self.PITCH_FRAME is not None and self.IMPACT_FRAME is not None and self.IMPACT_FRAME > self.PITCH_FRAME:
                 print("#" * 50)
                 self.ball_length, self.ball_pitching_length = ball_length(self)
@@ -4142,13 +4563,14 @@ class LBWDetectionModel:
                 # =====================================================
 
                 current_frame = int(candidate_frames.iloc[-1]["frame"])
-
-                max_extension = (
-                    int(self.frames_to_wicket - (self.IMPACT_FRAME - self.PITCH_FRAME))
-                    if self.PITCH_FRAME
-                    else 2
-                )
-
+                if self.frames_to_wicket:
+                    max_extension = (
+                        int(self.frames_to_wicket - (self.IMPACT_FRAME - self.PITCH_FRAME))
+                        if self.PITCH_FRAME
+                        else 2
+                    )
+                else:
+                    max_extension = 2  # Default to 2 frames if no estimate
                 future_frames = np.arange(
                     current_frame + 1,
                     current_frame + max_extension + 1
