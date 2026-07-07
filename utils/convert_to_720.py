@@ -2,7 +2,7 @@ import os
 import cv2
 import numpy as np
 
-def _convert_inputs_to_720p(input_video_path, stump_img_path, output_dir=None, TARGET_W=2560, TARGET_H=1440):
+def _convert_inputs_to_720p(input_video_path, stump_img_path, output_dir=None, TARGET_W=1280, TARGET_H=720):
         os.makedirs(output_dir, exist_ok=True)
 
         # TARGET_W, TARGET_H = 1280, 720
