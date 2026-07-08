@@ -1288,17 +1288,17 @@ def detect_pitch_and_impact(
             is_full_toss = True
 
     ## Pitch Re-check
-    if abs(df.loc[df.index == pitch_idx]["angle_change"].values[0]) > 90:
-        df_pitch_check = df.loc[df.index < pitch_idx]
-        print("df_pitch_check:", df_pitch_check)
-        # df_pitch_check,_ = remove_motion_outliers(df_pitch_check)
-        # print("df_pitch_check:", df_pitch_check)
-        # sorted_df_pitch_check = df_pitch_check.sort_values(by="angle_change", ascending=False)
-        for idx, row in df_pitch_check.iterrows():
-            if abs(row["angle_change"]) > abs(df.loc[df.index == pitch_idx]["angle_change"].values[0]):
-                pitch_idx = idx
-                print(f"Pitch index updated to {pitch_idx} based on angular change")
-                break
+    # if abs(df.loc[df.index == pitch_idx]["angle_change"].values[0]) > 90:
+    #     df_pitch_check = df.loc[df.index < pitch_idx]
+    #     print("df_pitch_check:", df_pitch_check)
+    #     # df_pitch_check,_ = remove_motion_outliers(df_pitch_check)
+    #     # print("df_pitch_check:", df_pitch_check)
+    #     # sorted_df_pitch_check = df_pitch_check.sort_values(by="angle_change", ascending=False)
+    #     for idx, row in df_pitch_check.iterrows():
+    #         if abs(row["angle_change"]) > abs(df.loc[df.index == pitch_idx]["angle_change"].values[0]):
+    #             pitch_idx = idx
+    #             print(f"Pitch index updated to {pitch_idx} based on angular change")
+    #             break
 
 
 
@@ -1410,7 +1410,7 @@ def detect_pitch_and_impact(
         elif impact_mode == "bat":
             # New Check: For Angular change
             if impact_idx is None:
-                df_check = df.loc[df.index >= start_checking]
+                df_check = df.loc[df.index > start_checking]
                 print(df_check)
                 df_check = df_check.loc[(abs(df_check['angle_change']) > 20)] 
                 print("df_check:", df_check)
@@ -4354,13 +4354,13 @@ class LBWDetectionModel:
             # print("Result:", result)total.
             if result[0] == False:
                 return result[1]
-            if self.PITCH_FRAME:
-                pitch_pos = self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME][['cx', 'cy']].iloc[0].values
-                pitch_next_pos = self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME][['cx', 'cy']].iloc[0].values
-                print(f"Pitching Position: {pitch_pos}, Next Frame Position: {pitch_next_pos}")
-                if np.linalg.norm(np.array(pitch_pos) - np.array(pitch_next_pos)) < 15 and self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME].shape[0] > 2:
-                    print("Pitching position is too close to next frame. Removing next frame.")
-                    self.ball_detections_df = self.ball_detections_df[self.ball_detections_df['frame'] != self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME]['frame'].iloc[0]]
+            # if self.PITCH_FRAME:
+            #     pitch_pos = self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME][['cx', 'cy']].iloc[0].values
+            #     pitch_next_pos = self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME][['cx', 'cy']].iloc[0].values
+            #     print(f"Pitching Position: {pitch_pos}, Next Frame Position: {pitch_next_pos}")
+            #     if np.linalg.norm(np.array(pitch_pos) - np.array(pitch_next_pos)) < 15 and self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME].shape[0] > 2:
+            #         print("Pitching position is too close to next frame. Removing next frame.")
+            #         self.ball_detections_df = self.ball_detections_df[self.ball_detections_df['frame'] != self.ball_detections_df[self.ball_detections_df['frame'] > self.PITCH_FRAME]['frame'].iloc[0]]
 
             #### Draw Results Pitching, Impact  ####
             self.draw_result_pitching_impact(righty)
