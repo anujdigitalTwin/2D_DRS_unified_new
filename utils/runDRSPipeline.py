@@ -321,7 +321,7 @@ def run_drs_pipeline(
     print(f"🔧 MODEL_VERSION = {MODEL_VERSION}")
 
     if MODEL_VERSION == 'all' or return_all:
-        model_versions = ['v5_onnx']
+        model_versions = ['v5_openvino']
         # model_versions = ['yolo', 'v2','v3','v4']
     else:
         model_versions = [MODEL_VERSION]

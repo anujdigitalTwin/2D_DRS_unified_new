@@ -9,7 +9,6 @@ from utils.gaussian_polygon_overlay import (
     draw_zone_text,
 )
 
-
 zone_names = [
     "Full Toss or Yorker",
     "The Slot",
@@ -93,7 +92,14 @@ def ball_length(self):
 
     px = x1 + (self.PITCH_POINT[1] - y1) * (x2 - x1) / (y2 - y1)
     pitch_point = (px, self.PITCH_POINT[1])
-
+    print(f"Pitch Point: {pitch_point}")
+    ##################################
+    # Save projected point for stump strip calculation
+    self.BALL_LINE_POINT = self.PITCH_POINT
+    print(f"Ball Line Point_new: {self.BALL_LINE_POINT}")
+    PITCH_POINT = self.PITCH_POINT
+    
+    #################################
     # Ball length calculation
     pitch_to_vp = dist_pixels(pitch_point, vp[:2])
     bowl_to_vp = dist_pixels((bowling_stump[0], bowling_stump[3]), vp[:2])
@@ -255,8 +261,8 @@ def ball_length(self):
 
             ball_cv = cv2.resize(ball_cv, (bs, bs))
 
-            bx = int(pitch_point[0] - bs // 2)
-            by = int(pitch_point[1] - bs // 2)
+            bx = int(PITCH_POINT[0] - bs // 2)
+            by = int(PITCH_POINT[1] - bs // 2)
 
             if (
                 0 <= bx < final_img.shape[1] - bs
@@ -340,6 +346,8 @@ def ball_length(self):
         
         overlay_path = (Path(img_path).parent / f"{Path(img_path).stem}_length_overlay.png")
         cv2.imwrite(str(overlay_path), final_img)
+
+        self.pitch_overlay_path = str(overlay_path)
 
 
 

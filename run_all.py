@@ -80,9 +80,9 @@ def process_pair(video_path, image_path, json_path, num, output_dir):
             if not os.path.exists(image_path):
                 print(f"[error] Image not found: {image_path}")
                 return None
-            if json_path and not os.path.exists(json_path):
+            if not json_path or not os.path.exists(json_path):
                 print(f"[warn] JSON not found: {json_path} (continuing without it)")
-                batsman_side = True
+                BATSMAN_SIDE = True
                 ACTUAL_PITCH_FRAME = None
                 ACTUAL_IMPACT_FRAME = None
                 ACTUAL_FULL_TOSS_FLAG = False

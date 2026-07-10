@@ -39,6 +39,10 @@ from sklearn.covariance import EmpiricalCovariance
 warnings.filterwarnings('ignore')
 from utils.annotate import annotate_image
 from utils.ball_length import ball_length
+from utils.stump_size  import get_stump_size
+from utils.stump_height import get_stump_height
+from utils.delivery_service import save_delivery_from_lbw
+
 
 
 # RT-DETR inference is no longer required for delivery trimming; the
@@ -183,14 +187,6 @@ def send_annotated_image_for_check(annotated_image_path: str, input_video_path: 
 
         # No timeout in Phase 2 - wait indefinitely for user annotation submission
         time.sleep(1)
-
-
-
-
-
-
-
-
 
 @handle_exception_and_logging
 def mad(x):
@@ -2037,6 +2033,12 @@ class LBWDetectionModel:
         
         self.HITTING_STUMPS = None
         self.HITTING_RESULT = None
+
+##############################################
+        # # Initialize delivery history
+        # self.delivery_history = DeliveryHistory()
+##################################################
+
 
         self.RESULT_FRAME = None
         self.last_dx = 0.0
@@ -4316,6 +4318,10 @@ class LBWDetectionModel:
             self.SESSION = session
             self.INPUT_NAME = input_name
             self.OUTPUT_NAME = output_name
+
+            ##############################check this######################3
+            self.batsman_side = righty
+            #######################################
             self.input_video_path = input_video_path
             print("Input video path:", self.input_video_path)
             self.stump_img_path = stump_img_path
@@ -4370,7 +4376,7 @@ class LBWDetectionModel:
             # self.smoothing(2)
             # self.smoothing_linear()
             
-            
+        
             if self.PITCH_FRAME:
                 if self.ball_detections_df[self.ball_detections_df['frame'] == self.IMPACT_FRAME].index[0] - self.ball_detections_df[self.ball_detections_df['frame'] == self.PITCH_FRAME].index[0] <= 2:
                     self.smoothing_linear()#self.smoothing_after1()
@@ -4470,7 +4476,40 @@ class LBWDetectionModel:
                 print(f"Estimated frames from Impact to Wicket: {self.frames_to_wicket:.2f} frames")
                 print("#" * 50)
             ####################################################################################
+                self.stump_size = get_stump_size(self)
+                print(f"Stump Size: {self.stump_size}")
+                self.stump_height = get_stump_height(self)
+                print(f"Stump Height: {self.stump_height}")
+                self.stump_height = get_stump_height(self)
+                print(f"Stump Height: {self.stump_height}")
 
+            # --------------------------------------------------------
+                # Save this delivery for future pitch maps
+            # --------------------------------------------------------
+                # self.delivery_history.add_delivery(
+
+                #     pitch_point=self.PITCH_POINT,
+
+                #     ball_line_point=self.BALL_LINE_POINT,
+
+                #     pitch_length=self.ball_length,
+
+                #     pitch_zone=self.ball_pitching_length,
+
+                #     stump_image=self.stump_img_path,
+
+                #     batting_stump=self.stump_size["batting_stump"],
+
+                #     bowling_stump=self.stump_size["bowling_stump"],
+
+                #     ball_line=self.stump_size["ball_line"],
+
+                #     speed=self.ball_speed,
+
+                #     pitch_frame=self.PITCH_FRAME,
+
+                #     impact_frame=self.IMPACT_FRAME
+                # )
 
 
             ################## Trajectory Extension ########################################################
@@ -4743,6 +4782,16 @@ class LBWDetectionModel:
             #### Draw Results Hitting Stumps  ####
             self.HITTING_STUMPS = self.FINAL_TRAJECTORY_POINTS.iloc[-1]["cx"],self.FINAL_TRAJECTORY_POINTS.iloc[-1]["cy"]
             print("Hitting Stumps: ", self.HITTING_STUMPS)
+
+            ###########################
+            # <<< for Database Storage >>>
+            save_delivery_from_lbw(
+                self,
+                user="anuj",
+                match="India vs Australia",
+                over=0,
+                ball=1
+            )
 
             self.draw_result_hitting(righty)
 
